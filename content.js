@@ -17,6 +17,11 @@
   let wakeModeEnabled = false;
   let wakeRecognition = null;
 
+  let snapStream = null;
+  let snapAudioCtx = null;
+  let snapRafId = null;
+  let lastSnapAt = 0;
+
   let lastFinalText = "";
   let lastFinalAt = 0;
   let isSendingVoice = false;
@@ -249,7 +254,7 @@
         <span class="ph-author">by Mert Ortakcı</span>
       </div>
       <div class="ph-actions">
-        <button class="ph-icon-btn" id="ph-wake-toggle" title="Hey Pianist Uyandırma Modu (Aç/Kapat)">HP</button>
+        <button class="ph-icon-btn" id="ph-wake-toggle" title="Hey Pianist / Çift Şaklatma Uyandırma Modu">HP</button>
         <button class="ph-icon-btn" id="ph-voice-toggle" title="Sesli Okumayı Aç/Kapat">${ICONS.volumeOn}</button>
         <button class="ph-icon-btn" id="ph-capture-icon" title="Ekrandan Soru Seç (Alt+S)">${ICONS.crop}</button>
         <button class="ph-icon-btn" id="ph-clear-btn" title="Sohbeti Temizle">${ICONS.trash}</button>
@@ -262,7 +267,7 @@
 
     <div class="ph-quick" id="ph-quick">
       <button class="ph-chip" id="ph-quick-shot">${ICONS.crop} Ekrandan Çöz</button>
-      <button class="ph-chip" data-prompt="Bunu daha basit ve kısa anlatır mısın?">Basit Anlat</button>
+      <button class="ph-chip" data-prompt="Bugün gündemde neler var?">Gündem</button>
       <button class="ph-chip" data-prompt="Benzer bir pratik soru sorar mısın?">Pratik Soru</button>
     </div>
 
@@ -403,7 +408,7 @@
     messagesEl.innerHTML = "";
     addMessage(
       "assistant",
-      "Merhaba! Ben Pianisthor AI.\nYazabilir, fotoğraf/video yükleyebilir, ekrandan soru seçebilir, dalga tuşuyla canlı sesli sohbet başlatabilir ya da HP tuşuyla \"Hey Pianist\" uyandırma modunu açabilirsin."
+      "Selam! Ben Pianisthor AI.\nSoru sor, fotoğraf/video at, gündemi konuşalım ya da sağ üstteki HP butonunu açıp \"Hey Pianist\" de / iki kere el şaklat."
     );
   }
   showWelcome();
@@ -551,7 +556,86 @@
     btn.addEventListener("click", () => sendChatMessage(btn.getAttribute("data-prompt")));
   });
 
-  // "Hey Pianist" Uyandırma Modu
+  // İki kere parmak şaklatma / kısa alkış algılayıcı
+  async function startSnapDetection() {
+    if (!wakeModeEnabled || liveModeActive || snapStream) return;
+    try {
+      snapStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      snapAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const source = snapAudioCtx.createMediaStreamSource(snapStream);
+      const analyser = snapAudioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      let wasLoud = false;
+      let firstSnapTime = 0;
+
+      const checkVolume = () => {
+        if (!wakeModeEnabled || liveModeActive || !snapStream) return;
+
+        if (!isSpeakingNow) {
+          analyser.getByteFrequencyData(data);
+          let highSum = 0;
+          const startBin = 20;
+          const endBin = Math.min(80, data.length);
+          for (let i = startBin; i < endBin; i++) {
+            highSum += data[i];
+          }
+          const avgHigh = highSum / (endBin - startBin);
+          const now = Date.now();
+          const THRESHOLD = 85; // Zor algılıyorsa 65, çok hassassa 110 yap
+
+          if (avgHigh > THRESHOLD && !wasLoud) {
+            wasLoud = true;
+            if (now - lastSnapAt > 160) {
+              if (firstSnapTime > 0 && now - firstSnapTime >= 180 && now - firstSnapTime <= 850) {
+                firstSnapTime = 0;
+                lastSnapAt = now;
+                stopWakeListening();
+                openPanel();
+                setSettingsView(false);
+                startLiveMode("Şaklattın geldim, ne var ne yok?");
+                return;
+              } else {
+                firstSnapTime = now;
+                lastSnapAt = now;
+              }
+            }
+          } else if (avgHigh < THRESHOLD * 0.65) {
+            wasLoud = false;
+          }
+
+          if (firstSnapTime > 0 && now - firstSnapTime > 900) {
+            firstSnapTime = 0;
+          }
+        }
+
+        snapRafId = requestAnimationFrame(checkVolume);
+      };
+
+      snapRafId = requestAnimationFrame(checkVolume);
+    } catch (e) {
+      console.warn("Şaklatma mikrofonu açılamadı:", e.message);
+    }
+  }
+
+  function stopSnapDetection() {
+    if (snapRafId) {
+      cancelAnimationFrame(snapRafId);
+      snapRafId = null;
+    }
+    if (snapStream) {
+      snapStream.getTracks().forEach((t) => t.stop());
+      snapStream = null;
+    }
+    if (snapAudioCtx) {
+      snapAudioCtx.close().catch(() => {});
+      snapAudioCtx = null;
+    }
+  }
+
+  // "Hey Pianist" + Çift Şaklatma Uyandırma Modu
   function startWakeListening() {
     if (!wakeModeEnabled || liveModeActive || !SpeechRec) return;
     if (!wakeRecognition) {
@@ -567,10 +651,10 @@
           combined += event.results[i][0].transcript + " ";
         }
         if (hasWakeWord(combined)) {
-          try { wakeRecognition.abort(); } catch {}
+          stopWakeListening();
           openPanel();
           setSettingsView(false);
-          startLiveMode("Dinliyorum...");
+          startLiveMode("Dinliyorum, dökül bakalım.");
         }
       };
 
@@ -587,23 +671,25 @@
       wakeRecognition.onerror = () => {};
     }
     try { wakeRecognition.start(); } catch {}
+    startSnapDetection();
   }
 
   function stopWakeListening() {
     if (wakeRecognition) {
       try { wakeRecognition.abort(); } catch {}
     }
+    stopSnapDetection();
   }
 
   wakeToggleBtn.addEventListener("click", () => {
     wakeModeEnabled = !wakeModeEnabled;
     wakeToggleBtn.classList.toggle("active", wakeModeEnabled);
     if (wakeModeEnabled) {
-      addMessage("assistant", "\"Hey Pianist\" uyandırma modu açıldı. Seslendiğinde uyanacağım.");
+      addMessage("assistant", "Uyandırma modu açık! \"Hey Pianist\" de ya da iki kere el şaklat.");
       startWakeListening();
     } else {
       stopWakeListening();
-      addMessage("assistant", "\"Hey Pianist\" uyandırma modu kapatıldı.");
+      addMessage("assistant", "Uyandırma modu kapatıldı.");
     }
   });
 

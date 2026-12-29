@@ -6,25 +6,43 @@
   let chatHistory = [];
   let isSettingsOpen = false;
   let panelVisible = false;
+  let voiceReplyEnabled = true;
+  let pendingMedia = null;
+  let liveModeActive = false;
+  let liveRecognition = null;
+  let singleRecognition = null;
+
+  const ICONS = {
+    crop: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>`,
+    camera: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>`,
+    mic: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`,
+    live: `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8.5" y1="6" x2="8.5" y2="18"/><line x1="13" y1="9" x2="13" y2="15"/><line x1="17.5" y1="4" x2="17.5" y2="20"/><line x1="21" y1="10" x2="21" y2="14"/></svg>`,
+    send: `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`,
+    volumeOn: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
+    volumeOff: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
+    trash: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`,
+    settings: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+    close: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`
+  };
 
   const styles = `
     #${ROOT_ID} {
       position: fixed;
-      top: 72px;
-      right: 24px;
-      width: 370px;
-      height: 510px;
-      max-height: 85vh;
-      max-width: 92vw;
+      top: 70px;
+      right: 22px;
+      width: 390px;
+      height: 560px;
+      max-height: 86vh;
+      max-width: 94vw;
       display: none;
       flex-direction: column;
-      border-radius: 18px;
-      background: linear-gradient(145deg, rgba(224, 244, 255, 0.88), rgba(186, 230, 253, 0.82), rgba(240, 249, 255, 0.88));
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border: 1.5px solid rgba(255, 255, 255, 0.85);
-      box-shadow: 0 20px 50px rgba(14, 116, 144, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      border-radius: 24px;
+      background: linear-gradient(155deg, rgba(235, 247, 255, 0.94), rgba(205, 236, 253, 0.9), rgba(244, 250, 255, 0.95));
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1.5px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 24px 60px rgba(12, 74, 110, 0.24), 0 4px 14px rgba(14, 165, 233, 0.12);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: #0c4a6e;
       z-index: 2147483646;
       overflow: hidden;
@@ -32,166 +50,173 @@
     }
     #${ROOT_ID}.open {
       display: flex;
-      animation: pianisthorFade 0.18s ease-out;
+      animation: pianisthorPop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
     }
-    @keyframes pianisthorFade {
-      from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+    @keyframes pianisthorPop {
+      from { opacity: 0; transform: translateY(-10px) scale(0.97); }
       to { opacity: 1; transform: translateY(0) scale(1); }
     }
     .ph-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 14px;
-      background: linear-gradient(90deg, rgba(125, 211, 252, 0.45), rgba(186, 230, 253, 0.35));
-      border-bottom: 1px solid rgba(255, 255, 255, 0.65);
+      padding: 13px 15px;
+      background: rgba(255, 255, 255, 0.42);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.72);
       cursor: grab;
     }
     .ph-header:active { cursor: grabbing; }
     .ph-brand { display: flex; flex-direction: column; }
-    .ph-title {
-      font-size: 15px;
-      font-weight: 800;
-      color: #0369a1;
-      letter-spacing: -0.2px;
-      line-height: 1.1;
-    }
-    .ph-author {
-      font-size: 10px;
-      font-weight: 600;
-      color: #0284c7;
-      opacity: 0.85;
-      margin-top: 2px;
-    }
-    .ph-actions { display: flex; gap: 6px; }
+    .ph-title { font-size: 15px; font-weight: 800; color: #0369a1; letter-spacing: -0.25px; line-height: 1.1; }
+    .ph-author { font-size: 10px; font-weight: 600; color: #0284c7; opacity: 0.85; margin-top: 2px; }
+    .ph-actions { display: flex; gap: 5px; }
     .ph-icon-btn {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      border: 1px solid rgba(255, 255, 255, 0.8);
-      background: rgba(255, 255, 255, 0.55);
-      color: #0369a1;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 13px;
+      width: 31px; height: 31px; border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.6); color: #0369a1;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
       transition: background 0.15s, transform 0.1s;
     }
-    .ph-icon-btn:hover { background: rgba(255, 255, 255, 0.9); }
+    .ph-icon-btn:hover { background: rgba(255, 255, 255, 0.95); }
+    .ph-icon-btn:active { transform: scale(0.94); }
     .ph-messages {
-      flex: 1;
-      overflow-y: auto;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-      user-select: text;
+      flex: 1; overflow-y: auto; padding: 14px;
+      display: flex; flex-direction: column; gap: 10px; user-select: text;
     }
     .ph-msg {
-      max-width: 88%;
-      padding: 9px 12px;
-      border-radius: 13px;
-      font-size: 13px;
-      line-height: 1.48;
-      white-space: pre-wrap;
-      word-break: break-word;
+      max-width: 88%; padding: 10px 14px; border-radius: 18px;
+      font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
     }
     .ph-msg.user {
       align-self: flex-end;
       background: linear-gradient(135deg, #0284c7, #0ea5e9);
-      color: #f0f9ff;
-      border-bottom-right-radius: 4px;
-      box-shadow: 0 3px 10px rgba(2, 132, 199, 0.22);
+      color: #f8fafc; border-bottom-right-radius: 6px;
+      box-shadow: 0 4px 12px rgba(2, 132, 199, 0.22);
     }
     .ph-msg.assistant {
       align-self: flex-start;
-      background: rgba(255, 255, 255, 0.78);
-      color: #0c4a6e;
-      border: 1px solid rgba(255, 255, 255, 0.95);
-      border-bottom-left-radius: 4px;
-      box-shadow: 0 2px 8px rgba(14, 116, 144, 0.08);
+      background: rgba(255, 255, 255, 0.88); color: #0c4a6e;
+      border: 1px solid rgba(255, 255, 255, 0.98); border-bottom-left-radius: 6px;
+      box-shadow: 0 2px 10px rgba(14, 116, 144, 0.08);
     }
-    .ph-quick {
-      display: flex;
-      gap: 6px;
-      padding: 0 12px 8px;
-      flex-wrap: wrap;
-    }
+    .ph-quick { display: flex; gap: 6px; padding: 0 14px 8px; flex-wrap: wrap; }
     .ph-chip {
-      font-size: 11px;
-      font-weight: 600;
-      padding: 5px 10px;
-      border-radius: 999px;
-      border: 1px solid rgba(2, 132, 199, 0.25);
-      background: rgba(255, 255, 255, 0.6);
-      color: #0369a1;
-      cursor: pointer;
+      font-size: 11px; font-weight: 600; padding: 5px 11px; border-radius: 999px;
+      border: 1px solid rgba(2, 132, 199, 0.22); background: rgba(255, 255, 255, 0.72);
+      color: #0369a1; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
     }
-    .ph-chip:hover { background: rgba(255, 255, 255, 0.95); }
-    .ph-input-area {
-      display: flex;
-      gap: 6px;
-      padding: 10px 12px 12px;
-      border-top: 1px solid rgba(255, 255, 255, 0.65);
-      background: rgba(255, 255, 255, 0.35);
+    .ph-chip:hover { background: #fff; }
+    .ph-media-preview {
+      display: none; align-items: center; justify-content: space-between;
+      margin: 0 14px 6px; padding: 6px 12px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.88); border: 1px solid rgba(2, 132, 199, 0.25);
+      font-size: 11.5px; font-weight: 600; color: #0369a1;
+    }
+    .ph-media-preview.show { display: flex; }
+    .ph-remove-media { background: none; border: none; color: #0369a1; cursor: pointer; display: flex; padding: 2px; }
+    .ph-input-wrap { padding: 6px 12px 13px; }
+    .ph-input-pill {
+      display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 8px;
+      border-radius: 999px; background: rgba(255, 255, 255, 0.96);
+      border: 1px solid rgba(14, 165, 233, 0.28);
+      box-shadow: 0 6px 18px rgba(12, 74, 110, 0.12), inset 0 1px 0 #fff;
+    }
+    .ph-input-pill:focus-within {
+      border-color: #0284c7;
+      box-shadow: 0 8px 22px rgba(2, 132, 199, 0.18), 0 0 0 3px rgba(56, 189, 248, 0.18);
+    }
+    .ph-pill-btn {
+      width: 34px; height: 34px; border-radius: 50%; border: none;
+      background: transparent; color: #0369a1; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .ph-pill-btn:hover { background: rgba(14, 165, 233, 0.12); }
+    .ph-pill-btn.listening {
+      background: #ef4444; color: #fff;
+      animation: phPulse 1.2s infinite;
+    }
+    @keyframes phPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45); }
+      50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
     }
     .ph-input {
-      flex: 1;
-      border: 1px solid rgba(14, 165, 233, 0.35);
-      background: rgba(255, 255, 255, 0.85);
-      border-radius: 10px;
-      padding: 8px 10px;
-      font-size: 13px;
-      color: #0c4a6e;
-      outline: none;
+      flex: 1; min-width: 0; border: none; background: transparent;
+      padding: 6px 6px; font-size: 13.5px; color: #0c4a6e; outline: none;
     }
-    .ph-input:focus { border-color: #0284c7; }
+    .ph-input::placeholder { color: #64748b; }
+    .ph-live-btn {
+      width: 34px; height: 34px; border-radius: 50%; border: none;
+      background: linear-gradient(135deg, #0ea5e9, #38bdf8); color: #fff;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; box-shadow: 0 3px 10px rgba(14, 165, 233, 0.35);
+    }
+    .ph-live-btn:hover { opacity: 0.92; }
     .ph-send-btn {
-      padding: 0 13px;
-      border-radius: 10px;
-      border: none;
-      background: linear-gradient(135deg, #0284c7, #0ea5e9);
-      color: #ffffff;
-      font-weight: 700;
-      font-size: 12px;
-      cursor: pointer;
+      width: 34px; height: 34px; border-radius: 50%; border: none;
+      background: linear-gradient(135deg, #0284c7, #0ea5e9); color: #fff;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; box-shadow: 0 3px 10px rgba(2, 132, 199, 0.3);
     }
-    .ph-send-btn:hover { opacity: 0.92; }
+    .ph-live-overlay {
+      flex: 1; display: none; flex-direction: column; align-items: center;
+      justify-content: space-between; padding: 26px 20px 24px;
+      background: radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.32), rgba(224, 242, 254, 0.92) 70%);
+      text-align: center;
+    }
+    .ph-live-overlay.open { display: flex; }
+    .ph-live-state {
+      font-size: 13px; font-weight: 700; color: #0369a1;
+      padding: 6px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.78);
+    }
+    .ph-orb-wrap { display: flex; align-items: center; justify-content: center; flex: 1; }
+    .ph-orb {
+      width: 124px; height: 124px; border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #e0f2fe, #38bdf8 48%, #0284c7 100%);
+      box-shadow: 0 0 42px rgba(14, 165, 233, 0.45), inset 0 0 24px rgba(255, 255, 255, 0.55);
+      transition: transform 0.25s ease, box-shadow 0.25s ease;
+    }
+    .ph-orb.listening { animation: orbListen 1.4s ease-in-out infinite; }
+    .ph-orb.thinking { animation: orbThink 1s linear infinite; }
+    .ph-orb.speaking { animation: orbSpeak 0.65s ease-in-out infinite alternate; }
+    @keyframes orbListen {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 36px rgba(14, 165, 233, 0.45); }
+      50% { transform: scale(1.1); box-shadow: 0 0 60px rgba(2, 132, 199, 0.65); }
+    }
+    @keyframes orbThink {
+      0%, 100% { transform: scale(0.95); opacity: 0.85; }
+      50% { transform: scale(1.03); opacity: 1; }
+    }
+    @keyframes orbSpeak {
+      from { transform: scale(1); box-shadow: 0 0 40px rgba(56, 189, 248, 0.5); }
+      to { transform: scale(1.15); box-shadow: 0 0 72px rgba(2, 132, 199, 0.78); }
+    }
+    .ph-live-caption {
+      font-size: 13px; color: #0c4a6e; min-height: 40px; max-height: 82px;
+      overflow-y: auto; line-height: 1.45; margin-bottom: 14px; padding: 0 6px;
+    }
+    .ph-live-end-btn {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 10px 22px; border-radius: 999px; border: none;
+      background: #ef4444; color: #fff; font-size: 13px; font-weight: 700;
+      cursor: pointer; box-shadow: 0 6px 18px rgba(239, 68, 68, 0.3);
+    }
     .ph-settings {
-      flex: 1;
-      padding: 16px;
-      display: none;
-      flex-direction: column;
-      gap: 10px;
+      flex: 1; padding: 18px; display: none; flex-direction: column; gap: 12px;
       background: rgba(240, 249, 255, 0.72);
     }
     .ph-settings.open { display: flex; }
-    .ph-label {
-      font-size: 12px;
-      font-weight: 700;
-      color: #0369a1;
-      margin-bottom: 2px;
-      display: block;
+    .ph-label { font-size: 12px; font-weight: 700; color: #0369a1; margin-bottom: 4px; display: block; }
+    .ph-settings-input {
+      width: 100%; box-sizing: border-box; border-radius: 14px;
+      border: 1px solid rgba(14, 165, 233, 0.35); background: #fff;
+      padding: 10px 12px; font-size: 13px; color: #0c4a6e; outline: none;
     }
-    .ph-status {
-      font-size: 11px;
-      font-weight: 600;
-      color: #0369a1;
-      min-height: 16px;
+    .ph-primary-btn {
+      width: 100%; padding: 11px; border-radius: 999px; border: none;
+      background: linear-gradient(135deg, #0369a1, #0284c7); color: #fff;
+      font-weight: 700; font-size: 13px; cursor: pointer;
     }
-    .ph-capture-btn {
-      width: 100%;
-      padding: 9px;
-      border-radius: 10px;
-      border: 1px solid rgba(255, 255, 255, 0.9);
-      background: linear-gradient(135deg, #0369a1, #0284c7);
-      color: #fff;
-      font-weight: 700;
-      font-size: 12px;
-      cursor: pointer;
-      margin-top: 2px;
-    }
+    .ph-status { font-size: 11.5px; font-weight: 600; color: #0369a1; min-height: 16px; }
   `;
 
   const styleEl = document.createElement("style");
@@ -207,37 +232,58 @@
         <span class="ph-author">by Mert Ortakcı</span>
       </div>
       <div class="ph-actions">
-        <button class="ph-icon-btn" id="ph-capture-icon" title="Ekrandan Soru Seç (Alt+S)">📷</button>
-        <button class="ph-icon-btn" id="ph-clear-btn" title="Sohbeti Temizle">🗑️</button>
-        <button class="ph-icon-btn" id="ph-settings-btn" title="Ayarlar">⚙️</button>
-        <button class="ph-icon-btn" id="ph-close-btn" title="Kapat">✕</button>
+        <button class="ph-icon-btn" id="ph-voice-toggle" title="Sesli Okumayı Aç/Kapat">${ICONS.volumeOn}</button>
+        <button class="ph-icon-btn" id="ph-capture-icon" title="Ekrandan Soru Seç (Alt+S)">${ICONS.crop}</button>
+        <button class="ph-icon-btn" id="ph-clear-btn" title="Sohbeti Temizle">${ICONS.trash}</button>
+        <button class="ph-icon-btn" id="ph-settings-btn" title="Ayarlar">${ICONS.settings}</button>
+        <button class="ph-icon-btn" id="ph-close-btn" title="Kapat">${ICONS.close}</button>
       </div>
     </div>
 
     <div class="ph-messages" id="ph-messages"></div>
 
     <div class="ph-quick" id="ph-quick">
-      <button class="ph-chip" id="ph-quick-shot">📷 Ekrandan Çöz (Alt+S)</button>
+      <button class="ph-chip" id="ph-quick-shot">${ICONS.crop} Ekrandan Çöz</button>
       <button class="ph-chip" data-prompt="Bunu daha basit ve kısa anlatır mısın?">Basit Anlat</button>
       <button class="ph-chip" data-prompt="Benzer bir pratik soru sorar mısın?">Pratik Soru</button>
     </div>
 
-    <div class="ph-input-area" id="ph-input-area">
-      <input class="ph-input" id="ph-input" type="text" placeholder="Soru sor veya sohbet et..." />
-      <button class="ph-send-btn" id="ph-send">Gönder</button>
+    <div class="ph-media-preview" id="ph-media-preview">
+      <span id="ph-media-name"></span>
+      <button class="ph-remove-media" id="ph-remove-media" title="Kaldır">${ICONS.close}</button>
+    </div>
+
+    <div class="ph-input-wrap" id="ph-input-wrap">
+      <div class="ph-input-pill">
+        <input type="file" id="ph-media-input" accept="image/*,video/*" style="display:none" />
+        <button class="ph-pill-btn" id="ph-media-btn" title="Fotoğraf veya Video Yükle">${ICONS.camera}</button>
+        <input class="ph-input" id="ph-input" type="text" placeholder="Pianisthor AI'a sor..." />
+        <button class="ph-pill-btn" id="ph-mic-btn" title="Sesle Yaz">${ICONS.mic}</button>
+        <button class="ph-live-btn" id="ph-live-btn" title="Canlı Sesli Sohbet (Eller Serbest)">${ICONS.live}</button>
+        <button class="ph-send-btn" id="ph-send" title="Gönder">${ICONS.send}</button>
+      </div>
+    </div>
+
+    <div class="ph-live-overlay" id="ph-live-overlay">
+      <div class="ph-live-state" id="ph-live-state">Dinliyorum...</div>
+      <div class="ph-orb-wrap"><div class="ph-orb listening" id="ph-orb"></div></div>
+      <div>
+        <div class="ph-live-caption" id="ph-live-caption">Konuşmaya başla, sözün bitince yanıtlayıp tekrar dinleyeceğim.</div>
+        <button class="ph-live-end-btn" id="ph-live-end">${ICONS.close} Bitir</button>
+      </div>
     </div>
 
     <div class="ph-settings" id="ph-settings">
       <div>
         <label class="ph-label" for="ph-key-input">Bağlantı Anahtarı</label>
-        <input class="ph-input" id="ph-key-input" type="password" placeholder="AIza..." style="width:100%;box-sizing:border-box;" />
+        <input class="ph-settings-input" id="ph-key-input" type="password" placeholder="AIza..." />
       </div>
       <div>
         <label class="ph-label" for="ph-model-input">Motor Modeli</label>
-        <input class="ph-input" id="ph-model-input" type="text" placeholder="gemini-3.5-flash-lite" style="width:100%;box-sizing:border-box;" />
+        <input class="ph-settings-input" id="ph-model-input" type="text" placeholder="gemini-3.5-flash-lite" />
       </div>
-      <button class="ph-capture-btn" id="ph-save-settings">Ayarları Kaydet</button>
-      <button class="ph-chip" id="ph-back-chat" style="text-align:center;border-radius:10px;padding:8px;">← Sohbete Dön</button>
+      <button class="ph-primary-btn" id="ph-save-settings">Ayarları Kaydet</button>
+      <button class="ph-chip" id="ph-back-chat" style="justify-content:center;padding:9px;">← Sohbete Dön</button>
       <div class="ph-status" id="ph-settings-status"></div>
     </div>
   `;
@@ -245,8 +291,18 @@
 
   const messagesEl = root.querySelector("#ph-messages");
   const quickEl = root.querySelector("#ph-quick");
-  const inputAreaEl = root.querySelector("#ph-input-area");
+  const inputWrapEl = root.querySelector("#ph-input-wrap");
   const inputEl = root.querySelector("#ph-input");
+  const mediaInput = root.querySelector("#ph-media-input");
+  const mediaPreviewEl = root.querySelector("#ph-media-preview");
+  const mediaNameEl = root.querySelector("#ph-media-name");
+  const micBtn = root.querySelector("#ph-mic-btn");
+  const liveBtn = root.querySelector("#ph-live-btn");
+  const liveOverlay = root.querySelector("#ph-live-overlay");
+  const liveStateEl = root.querySelector("#ph-live-state");
+  const liveCaptionEl = root.querySelector("#ph-live-caption");
+  const orbEl = root.querySelector("#ph-orb");
+  const voiceToggleBtn = root.querySelector("#ph-voice-toggle");
   const settingsEl = root.querySelector("#ph-settings");
   const keyInput = root.querySelector("#ph-key-input");
   const modelInput = root.querySelector("#ph-model-input");
@@ -261,44 +317,60 @@
     return div;
   }
 
+  function speakText(text, onEndCallback) {
+    if (!("speechSynthesis" in window)) {
+      if (onEndCallback) onEndCallback();
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = "tr-TR";
+    utter.rate = 1.05;
+    utter.onend = () => { if (onEndCallback) onEndCallback(); };
+    utter.onerror = () => { if (onEndCallback) onEndCallback(); };
+    window.speechSynthesis.speak(utter);
+  }
+
   function showWelcome() {
     messagesEl.innerHTML = "";
     addMessage(
       "assistant",
-      "Merhaba! Ben Pianisthor AI.\nTürkçe, Sosyal, Din, İngilizce, Matematik ve Fen sorularını yazabilir ya da 📷 butonuyla (Alt+S) ekrandan seçip hemen çözdürebilirsin."
+      "Merhaba! Ben Pianisthor AI.\nYazabilir, fotoğraf/video yükleyebilir, ekrandan soru seçebilir ya da dalga tuşuyla canlı sesli sohbet başlatabilirsin."
     );
   }
   showWelcome();
 
-  function openPanel() {
-    panelVisible = true;
-    root.classList.add("open");
-  }
+  function openPanel() { panelVisible = true; root.classList.add("open"); }
+  function togglePanel() { panelVisible = !panelVisible; root.classList.toggle("open", panelVisible); }
 
-  function togglePanel() {
-    panelVisible = !panelVisible;
-    root.classList.toggle("open", panelVisible);
+  function clearPendingMedia() {
+    pendingMedia = null;
+    mediaPreviewEl.classList.remove("show");
+    mediaNameEl.textContent = "";
+    mediaInput.value = "";
   }
 
   function setSettingsView(open) {
+    if (open && liveModeActive) stopLiveMode();
     isSettingsOpen = open;
     settingsEl.classList.toggle("open", open);
     messagesEl.style.display = open ? "none" : "flex";
     quickEl.style.display = open ? "none" : "flex";
-    inputAreaEl.style.display = open ? "none" : "flex";
+    inputWrapEl.style.display = open ? "none" : "block";
     if (open) {
+      mediaPreviewEl.classList.remove("show");
       chrome.storage.local.get(["apiKey", "modelName"], (data) => {
         keyInput.value = data.apiKey || "";
         modelInput.value = data.modelName || "gemini-3.5-flash-lite";
       });
+    } else if (pendingMedia) {
+      mediaPreviewEl.classList.add("show");
     }
   }
 
-  // Sürükleme (Draggable Floating Menu)
+  // Sürükleme
   const dragHandle = root.querySelector("#ph-drag-handle");
-  let dragging = false;
-  let offsetX = 0;
-  let offsetY = 0;
+  let dragging = false, offsetX = 0, offsetY = 0;
 
   dragHandle.addEventListener("mousedown", (e) => {
     if (e.target.closest("button")) return;
@@ -319,78 +391,207 @@
     root.style.top = `${top}px`;
   });
 
-  window.addEventListener("mouseup", () => {
-    dragging = false;
-  });
+  window.addEventListener("mouseup", () => { dragging = false; });
 
-  // Buton olayları
+  // Üst butonlar
   root.querySelector("#ph-close-btn").addEventListener("click", () => {
+    if (liveModeActive) stopLiveMode();
     panelVisible = false;
     root.classList.remove("open");
   });
-
-  root.querySelector("#ph-settings-btn").addEventListener("click", () => {
-    setSettingsView(!isSettingsOpen);
+  voiceToggleBtn.addEventListener("click", () => {
+    voiceReplyEnabled = !voiceReplyEnabled;
+    voiceToggleBtn.innerHTML = voiceReplyEnabled ? ICONS.volumeOn : ICONS.volumeOff;
+    if (!voiceReplyEnabled && "speechSynthesis" in window) window.speechSynthesis.cancel();
   });
-
-  root.querySelector("#ph-back-chat").addEventListener("click", () => {
-    setSettingsView(false);
-  });
-
+  root.querySelector("#ph-settings-btn").addEventListener("click", () => setSettingsView(!isSettingsOpen));
+  root.querySelector("#ph-back-chat").addEventListener("click", () => setSettingsView(false));
   root.querySelector("#ph-clear-btn").addEventListener("click", () => {
     chatHistory = [];
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     showWelcome();
   });
-
   root.querySelector("#ph-save-settings").addEventListener("click", () => {
     const apiKey = keyInput.value.trim();
     const modelName = modelInput.value.trim() || "gemini-3.5-flash-lite";
     chrome.storage.local.set({ apiKey, modelName }, () => {
       statusEl.textContent = "✓ Kaydedildi.";
-      setTimeout(() => { statusEl.textContent = ""; }, 2000);
+      setTimeout(() => (statusEl.textContent = ""), 2000);
     });
   });
 
-  root.querySelector("#ph-capture-icon").addEventListener("click", startScreenCapture);
-  root.querySelector("#ph-quick-shot").addEventListener("click", startScreenCapture);
-
-  root.querySelectorAll(".ph-chip[data-prompt]").forEach((btn) => {
-    btn.addEventListener("click", () => sendChatMessage(btn.getAttribute("data-prompt")));
-  });
-
-  root.querySelector("#ph-send").addEventListener("click", () => sendChatMessage(inputEl.value));
-  inputEl.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      sendChatMessage(inputEl.value);
+  // Medya yükleme (Fotoğraf / Video)
+  root.querySelector("#ph-media-btn").addEventListener("click", () => mediaInput.click());
+  root.querySelector("#ph-remove-media").addEventListener("click", clearPendingMedia);
+  mediaInput.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      addMessage("assistant", "Dosya çok büyük (en fazla 15 MB). Daha kısa bir video veya küçük bir fotoğraf seç.");
+      mediaInput.value = "";
+      return;
     }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const base64 = reader.result.split(",")[1];
+      pendingMedia = { mimeType: file.type, data: base64, name: file.name };
+      mediaNameEl.textContent = file.name;
+      mediaPreviewEl.classList.add("show");
+    };
+    reader.readAsDataURL(file);
   });
 
+  // Mesaj gönderme
   function sendChatMessage(rawText) {
     const text = (rawText || "").trim();
-    if (!text) return;
+    if (!text && !pendingMedia) return;
     setSettingsView(false);
     inputEl.value = "";
-    addMessage("user", text);
-    chatHistory.push({ role: "user", text });
+
+    const mediaToSend = pendingMedia;
+    const displayText = mediaToSend ? `${text || "Bu dosyayı incele ve çöz."} [${mediaToSend.name}]` : text;
+    clearPendingMedia();
+
+    addMessage("user", displayText);
+    chatHistory.push({ role: "user", text: text || "Bu görseli/videoyu incele ve açıkla." });
 
     const thinkingBubble = addMessage("assistant", "Düşünüyorum...");
-    chrome.runtime.sendMessage({ action: "CHAT_REQUEST", history: chatHistory }, (response) => {
+    chrome.runtime.sendMessage({ action: "CHAT_REQUEST", history: chatHistory, media: mediaToSend }, (res) => {
       if (chrome.runtime.lastError) {
         thinkingBubble.textContent = "Hata: " + chrome.runtime.lastError.message;
         return;
       }
-      if (response?.success) {
-        thinkingBubble.textContent = response.text;
-        chatHistory.push({ role: "assistant", text: response.text });
+      if (res?.success) {
+        thinkingBubble.textContent = res.text;
+        chatHistory.push({ role: "assistant", text: res.text });
+        if (voiceReplyEnabled) speakText(res.text);
       } else {
-        thinkingBubble.textContent = "Hata: " + (response?.error || "Bilinmeyen hata.");
+        thinkingBubble.textContent = "Hata: " + (res?.error || "Bilinmeyen hata.");
       }
     });
   }
 
+  root.querySelector("#ph-send").addEventListener("click", () => sendChatMessage(inputEl.value));
+  inputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChatMessage(inputEl.value); }
+  });
+  root.querySelectorAll(".ph-chip[data-prompt]").forEach((btn) => {
+    btn.addEventListener("click", () => sendChatMessage(btn.getAttribute("data-prompt")));
+  });
+
+  // Tek seferlik mikrofon (yazdırma)
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SpeechRec) {
+    singleRecognition = new SpeechRec();
+    singleRecognition.lang = "tr-TR";
+    singleRecognition.interimResults = false;
+
+    micBtn.addEventListener("click", () => {
+      if (liveModeActive) stopLiveMode();
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      if (micBtn.classList.contains("listening")) {
+        singleRecognition.stop();
+      } else {
+        try { singleRecognition.start(); } catch {}
+      }
+    });
+    singleRecognition.onstart = () => micBtn.classList.add("listening");
+    singleRecognition.onresult = (e) => {
+      inputEl.value = e.results[0][0].transcript;
+      sendChatMessage(inputEl.value);
+    };
+    singleRecognition.onerror = () => micBtn.classList.remove("listening");
+    singleRecognition.onend = () => micBtn.classList.remove("listening");
+  }
+
+  // Canlı Sesli Sohbet (bir sen, bir ben)
+  function setOrbState(state, label, caption) {
+    orbEl.className = `ph-orb ${state}`;
+    liveStateEl.textContent = label;
+    if (caption !== undefined) liveCaptionEl.textContent = caption;
+  }
+
+  function startLiveListening() {
+    if (!liveModeActive || !liveRecognition) return;
+    setOrbState("listening", "Dinliyorum...");
+    try { liveRecognition.start(); } catch {}
+  }
+
+  function startLiveMode() {
+    if (!SpeechRec) {
+      addMessage("assistant", "Bu tarayıcı canlı ses tanımayı desteklemiyor.");
+      return;
+    }
+    setSettingsView(false);
+    liveModeActive = true;
+    messagesEl.style.display = "none";
+    quickEl.style.display = "none";
+    inputWrapEl.style.display = "none";
+    mediaPreviewEl.classList.remove("show");
+    liveOverlay.classList.add("open");
+
+    if (!liveRecognition) {
+      liveRecognition = new SpeechRec();
+      liveRecognition.lang = "tr-TR";
+      liveRecognition.interimResults = false;
+      liveRecognition.continuous = false;
+
+      liveRecognition.onresult = (event) => {
+        if (!liveModeActive) return;
+        const transcript = (event.results[0][0].transcript || "").trim();
+        if (!transcript) { startLiveListening(); return; }
+
+        setOrbState("thinking", "Düşünüyorum...", `Sen: "${transcript}"`);
+        addMessage("user", transcript);
+        chatHistory.push({ role: "user", text: transcript });
+
+        chrome.runtime.sendMessage({ action: "CHAT_REQUEST", history: chatHistory }, (res) => {
+          if (!liveModeActive) return;
+          const reply = res?.success ? res.text : `Hata: ${res?.error || "Yanıt alınamadı."}`;
+          addMessage("assistant", reply);
+          if (res?.success) chatHistory.push({ role: "assistant", text: reply });
+
+          setOrbState("speaking", "Konuşuyorum...", reply);
+          speakText(reply, () => {
+            if (liveModeActive) setTimeout(startLiveListening, 250);
+          });
+        });
+      };
+
+      liveRecognition.onerror = () => {
+        if (liveModeActive && !window.speechSynthesis.speaking) {
+          setTimeout(startLiveListening, 450);
+        }
+      };
+
+      liveRecognition.onend = () => {
+        if (liveModeActive && orbEl.classList.contains("listening") && !window.speechSynthesis.speaking) {
+          setTimeout(startLiveListening, 350);
+        }
+      };
+    }
+
+    startLiveListening();
+  }
+
+  function stopLiveMode() {
+    liveModeActive = false;
+    if (liveRecognition) { try { liveRecognition.abort(); } catch {} }
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    liveOverlay.classList.remove("open");
+    messagesEl.style.display = "flex";
+    quickEl.style.display = "flex";
+    inputWrapEl.style.display = "block";
+    if (pendingMedia) mediaPreviewEl.classList.add("show");
+  }
+
+  liveBtn.addEventListener("click", startLiveMode);
+  root.querySelector("#ph-live-end").addEventListener("click", stopLiveMode);
+
+  // Ekrandan soru seçme (Alt+S)
   function startScreenCapture() {
     if (document.getElementById("pianisthor-overlay")) return;
+    if (liveModeActive) stopLiveMode();
     const wasVisible = panelVisible;
     if (wasVisible) root.classList.remove("open");
 
@@ -400,37 +601,24 @@
       position: "fixed", inset: "0", background: "rgba(12, 74, 110, 0.28)",
       cursor: "crosshair", zIndex: "2147483647"
     });
-
     const box = document.createElement("div");
     Object.assign(box.style, {
       position: "fixed", border: "2px solid #38bdf8", background: "rgba(186, 230, 253, 0.25)",
       borderRadius: "6px", pointerEvents: "none", display: "none", zIndex: "2147483647"
     });
-
     overlay.appendChild(box);
     document.body.appendChild(overlay);
 
     let startX = 0, startY = 0, selecting = false;
-    const cleanup = () => {
-      overlay.remove();
-      window.removeEventListener("keydown", onEsc);
-    };
-    const onEsc = (e) => {
-      if (e.key === "Escape") { cleanup(); if (wasVisible) root.classList.add("open"); }
-    };
+    const cleanup = () => { overlay.remove(); window.removeEventListener("keydown", onEsc); };
+    const onEsc = (e) => { if (e.key === "Escape") { cleanup(); if (wasVisible) root.classList.add("open"); } };
     window.addEventListener("keydown", onEsc);
 
     overlay.addEventListener("mousedown", (e) => {
-      selecting = true;
-      startX = e.clientX;
-      startY = e.clientY;
-      box.style.left = `${startX}px`;
-      box.style.top = `${startY}px`;
-      box.style.width = "0px";
-      box.style.height = "0px";
-      box.style.display = "block";
+      selecting = true; startX = e.clientX; startY = e.clientY;
+      box.style.left = `${startX}px`; box.style.top = `${startY}px`;
+      box.style.width = "0px"; box.style.height = "0px"; box.style.display = "block";
     });
-
     overlay.addEventListener("mousemove", (e) => {
       if (!selecting) return;
       box.style.left = `${Math.min(startX, e.clientX)}px`;
@@ -438,46 +626,42 @@
       box.style.width = `${Math.abs(e.clientX - startX)}px`;
       box.style.height = `${Math.abs(e.clientY - startY)}px`;
     });
-
     overlay.addEventListener("mouseup", (e) => {
       if (!selecting) return;
       selecting = false;
-      const left = Math.min(startX, e.clientX);
-      const top = Math.min(startY, e.clientY);
-      const width = Math.abs(e.clientX - startX);
-      const height = Math.abs(e.clientY - startY);
+      const left = Math.min(startX, e.clientX), top = Math.min(startY, e.clientY);
+      const width = Math.abs(e.clientX - startX), height = Math.abs(e.clientY - startY);
       cleanup();
-      if (width < 12 || height < 12) {
-        if (wasVisible) root.classList.add("open");
-        return;
-      }
+      if (width < 12 || height < 12) { if (wasVisible) root.classList.add("open"); return; }
 
-      openPanel();
-      setSettingsView(false);
-      addMessage("user", "📷 Ekrandan bir soru seçtim.");
+      openPanel(); setSettingsView(false);
+      addMessage("user", "Ekrandan bir soru seçtim.");
       const thinkingBubble = addMessage("assistant", "Soruyu inceliyorum...");
-
       setTimeout(() => {
         chrome.runtime.sendMessage({
           action: "CAPTURE_AREA",
           area: { left, top, width, height, devicePixelRatio: window.devicePixelRatio || 1 },
           history: chatHistory
-        }, (response) => {
+        }, (res) => {
           if (chrome.runtime.lastError) {
             thinkingBubble.textContent = "Hata: " + chrome.runtime.lastError.message;
             return;
           }
-          if (response?.success) {
-            thinkingBubble.textContent = response.text;
+          if (res?.success) {
+            thinkingBubble.textContent = res.text;
             chatHistory.push({ role: "user", text: "[Ekran görüntüsü ile soru soruldu]" });
-            chatHistory.push({ role: "assistant", text: response.text });
+            chatHistory.push({ role: "assistant", text: res.text });
+            if (voiceReplyEnabled) speakText(res.text);
           } else {
-            thinkingBubble.textContent = "Hata: " + (response?.error || "Bilinmeyen hata.");
+            thinkingBubble.textContent = "Hata: " + (res?.error || "Bilinmeyen hata.");
           }
         });
       }, 60);
     });
   }
+
+  root.querySelector("#ph-capture-icon").addEventListener("click", startScreenCapture);
+  root.querySelector("#ph-quick-shot").addEventListener("click", startScreenCapture);
 
   chrome.runtime.onMessage.addListener((message) => {
     if (message.action === "TOGGLE_PANEL") togglePanel();

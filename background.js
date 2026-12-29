@@ -8,7 +8,6 @@ Kurallar:
 - İngilizce sorularında gramer/anlam ipucunu kısaca belirt.
 - Gereksiz uzatmadan açık, düzenli ve anlaşılır yaz. Çoktan seçmeli sorularda en sonda mutlaka "Cevap: X" şeklinde net sonucu belirt.`;
 
-// Uzantı simgesine basınca küçük yüzen menüyü aç (kısıtlı sayfalarda yan panele düş)
 chrome.action.onClicked.addListener(async (tab) => {
   if (!tab?.id) return;
   const ok = await injectAndMessage(tab.id, { action: "TOGGLE_PANEL" });

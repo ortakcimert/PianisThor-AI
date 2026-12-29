@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Pianisthor AI",
-  "version": "2.2",
+  "version": "2.3",
   "description": "by Mert Ortakcı — Sesli, görüntülü ve video destekli yüzen ders asistanı.",
   "permissions": ["activeTab", "scripting", "storage", "sidePanel"],
   "host_permissions": ["<all_urls>", "https://generativelanguage.googleapis.com/*"],

@@ -17,7 +17,7 @@
   let singleRecognition = null;
 
   let snapModeEnabled = true;
-  let snapThreshold = 46; // Ayarlar'dan canlı olarak değiştirilebilir
+  let snapThreshold = 46;
   let wakeWordEnabled = false;
   let wakeRecognition = null;
 
@@ -46,31 +46,74 @@
     sparkles: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10.7l-6.1 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"/></svg>`
   };
 
+  // Büyük görselleri canvas ile küçültüp optimize et
+  function compressImageFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Görsel okunamadı."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Geçersiz görsel dosyası."));
+        img.onload = () => {
+          const maxDim = 1280;
+          let w = img.width;
+          let h = img.height;
+          if (w > maxDim || h > maxDim) {
+            const scale = maxDim / Math.max(w, h);
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+          resolve({
+            mimeType: "image/jpeg",
+            data: dataUrl.split(",")[1],
+            previewUrl: dataUrl,
+            name: file.name || "gorsel.jpg"
+          });
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function init() {
-    if (!document.body) return;
+    if (!document.body || document.getElementById(ROOT_ID)) return;
 
     const styles = `
+      #${LAUNCHER_ID}, #${ROOT_ID}, #${ROOT_ID} * {
+        box-sizing: border-box;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
       #${LAUNCHER_ID} {
         position: fixed;
         right: 20px;
         bottom: 20px;
         width: 50px;
         height: 50px;
+        margin: 0;
+        padding: 0;
         border-radius: 50%;
-        border: 1.5px solid rgba(255, 255, 255, 0.9);
+        border: 1.5px solid rgba(255, 255, 255, 0.92);
         background: linear-gradient(135deg, #0284c7, #38bdf8);
         color: #fff;
-        box-shadow: 0 10px 26px rgba(2, 132, 199, 0.38);
+        box-shadow: 0 10px 26px rgba(2, 132, 199, 0.4);
         cursor: pointer;
         z-index: 2147483645;
         display: flex;
         align-items: center;
         justify-content: center;
+        line-height: 1;
         transition: transform 0.15s ease, box-shadow 0.15s ease;
       }
       #${LAUNCHER_ID}:hover {
         transform: scale(1.07);
-        box-shadow: 0 14px 30px rgba(2, 132, 199, 0.48);
+        box-shadow: 0 14px 30px rgba(2, 132, 199, 0.5);
       }
       #${LAUNCHER_ID}.listening::after {
         content: "";
@@ -88,22 +131,23 @@
         top: 56px;
         right: 22px;
         width: 400px;
-        height: 590px;
+        height: 600px;
         max-height: 86vh;
         max-width: 94vw;
         display: none;
         flex-direction: column;
         border-radius: 24px;
-        background: linear-gradient(155deg, rgba(235, 247, 255, 0.96), rgba(208, 236, 253, 0.93), rgba(244, 250, 255, 0.97));
+        background: linear-gradient(155deg, rgba(235, 247, 255, 0.97), rgba(208, 236, 253, 0.94), rgba(244, 250, 255, 0.98));
         backdrop-filter: blur(22px);
         -webkit-backdrop-filter: blur(22px);
         border: 1.5px solid rgba(255, 255, 255, 0.92);
         box-shadow: 0 24px 60px rgba(12, 74, 110, 0.25), 0 4px 14px rgba(14, 165, 233, 0.12);
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         color: #0c4a6e;
         z-index: 2147483646;
         overflow: hidden;
         user-select: none;
+        text-align: left;
+        line-height: 1.45;
       }
       #${ROOT_ID}.open {
         display: flex;
@@ -115,8 +159,8 @@
       }
       .ph-header {
         display: flex; align-items: center; justify-content: space-between;
-        padding: 12px 14px; background: rgba(255, 255, 255, 0.5);
-        border-bottom: 1px solid rgba(255, 255, 255, 0.78); cursor: grab;
+        padding: 12px 14px; background: rgba(255, 255, 255, 0.55);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.8); cursor: grab;
       }
       .ph-header:active { cursor: grabbing; }
       .ph-brand { display: flex; flex-direction: column; }
@@ -124,11 +168,11 @@
       .ph-author { font-size: 10px; font-weight: 600; color: #0284c7; margin-top: 2px; }
       .ph-actions { display: flex; gap: 5px; }
       .ph-icon-btn {
-        width: 30px; height: 30px; border-radius: 50%;
+        width: 30px; height: 30px; padding: 0; margin: 0; border-radius: 50%;
         border: 1px solid rgba(255, 255, 255, 0.9);
-        background: rgba(255, 255, 255, 0.68); color: #0369a1;
+        background: rgba(255, 255, 255, 0.72); color: #0369a1;
         font-size: 10.5px; font-weight: 800; cursor: pointer;
-        display: flex; align-items: center; justify-content: center;
+        display: flex; align-items: center; justify-content: center; line-height: 1;
       }
       .ph-icon-btn:hover { background: #fff; }
       .ph-icon-btn.active { background: #0284c7; color: #fff; border-color: #38bdf8; }
@@ -145,24 +189,35 @@
         color: #f8fafc; border-bottom-right-radius: 6px;
       }
       .ph-msg.assistant {
-        align-self: flex-start; background: rgba(255, 255, 255, 0.92); color: #0c4a6e;
+        align-self: flex-start; background: rgba(255, 255, 255, 0.94); color: #0c4a6e;
         border: 1px solid rgba(255, 255, 255, 0.98); border-bottom-left-radius: 6px;
+      }
+      .ph-msg-img {
+        display: block; max-width: 100%; max-height: 170px;
+        border-radius: 10px; margin-bottom: 6px; object-fit: cover;
       }
       .ph-quick { display: flex; gap: 6px; padding: 0 12px 8px; flex-wrap: wrap; }
       .ph-chip {
-        font-size: 11px; font-weight: 600; padding: 5px 10px; border-radius: 999px;
-        border: 1px solid rgba(2, 132, 199, 0.24); background: rgba(255, 255, 255, 0.78);
-        color: #0369a1; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+        font-size: 11px; font-weight: 600; padding: 5px 10px; margin: 0; border-radius: 999px;
+        border: 1px solid rgba(2, 132, 199, 0.24); background: rgba(255, 255, 255, 0.82);
+        color: #0369a1; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; line-height: 1.2;
       }
       .ph-chip:hover { background: #fff; }
       .ph-media-preview {
-        display: none; align-items: center; justify-content: space-between;
-        margin: 0 14px 6px; padding: 6px 12px; border-radius: 999px;
-        background: rgba(255, 255, 255, 0.9); border: 1px solid rgba(2, 132, 199, 0.25);
+        display: none; align-items: center; justify-content: space-between; gap: 8px;
+        margin: 0 14px 6px; padding: 6px 10px; border-radius: 14px;
+        background: rgba(255, 255, 255, 0.94); border: 1px solid rgba(2, 132, 199, 0.25);
         font-size: 11.5px; font-weight: 600; color: #0369a1;
       }
       .ph-media-preview.show { display: flex; }
-      .ph-remove-media { background: none; border: none; color: #0369a1; cursor: pointer; display: flex; }
+      .ph-media-info { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      .ph-media-thumb {
+        width: 34px; height: 34px; border-radius: 8px; object-fit: cover;
+        border: 1px solid rgba(2, 132, 199, 0.2); flex-shrink: 0; display: none;
+      }
+      .ph-media-thumb.show { display: block; }
+      .ph-media-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ph-remove-media { background: none; border: none; color: #0369a1; cursor: pointer; display: flex; padding: 2px; }
       .ph-input-wrap { padding: 4px 12px 12px; }
       .ph-input-pill {
         display: flex; align-items: center; gap: 4px; padding: 5px 6px 5px 8px;
@@ -171,7 +226,7 @@
         box-shadow: 0 6px 18px rgba(12, 74, 110, 0.1);
       }
       .ph-pill-btn {
-        width: 33px; height: 33px; border-radius: 50%; border: none;
+        width: 33px; height: 33px; padding: 0; margin: 0; border-radius: 50%; border: none;
         background: transparent; color: #0369a1; cursor: pointer;
         display: flex; align-items: center; justify-content: center; flex-shrink: 0;
       }
@@ -179,10 +234,10 @@
       .ph-pill-btn.listening { background: #ef4444; color: #fff; }
       .ph-input {
         flex: 1; min-width: 0; border: none; background: transparent;
-        padding: 6px; font-size: 13.5px; color: #0c4a6e; outline: none;
+        padding: 6px; margin: 0; font-size: 13.5px; color: #0c4a6e; outline: none;
       }
       .ph-live-btn, .ph-send-btn {
-        width: 33px; height: 33px; border-radius: 50%; border: none;
+        width: 33px; height: 33px; padding: 0; margin: 0; border-radius: 50%; border: none;
         color: #fff; cursor: pointer; display: flex; align-items: center;
         justify-content: center; flex-shrink: 0;
       }
@@ -226,17 +281,17 @@
       }
       .ph-settings {
         flex: 1; padding: 16px; display: none; flex-direction: column; gap: 11px;
-        overflow-y: auto; background: rgba(240, 249, 255, 0.8);
+        overflow-y: auto; background: rgba(240, 249, 255, 0.85);
       }
       .ph-settings.open { display: flex; }
       .ph-label { font-size: 11.5px; font-weight: 700; color: #0369a1; margin-bottom: 4px; display: block; }
       .ph-settings-input {
-        width: 100%; box-sizing: border-box; border-radius: 12px;
+        width: 100%; border-radius: 12px;
         border: 1px solid rgba(14, 165, 233, 0.35); background: #fff;
         padding: 9px 11px; font-size: 12.5px; color: #0c4a6e; outline: none;
       }
       .ph-meter-box {
-        background: rgba(255, 255, 255, 0.85); border-radius: 14px;
+        background: rgba(255, 255, 255, 0.88); border-radius: 14px;
         padding: 10px 12px; border: 1px solid rgba(14, 165, 233, 0.25);
       }
       .ph-meter-track {
@@ -247,9 +302,7 @@
         height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #0284c7);
         transition: width 0.05s linear;
       }
-      .ph-meter-line {
-        position: absolute; top: 0; bottom: 0; width: 2px; background: #ef4444;
-      }
+      .ph-meter-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #ef4444; }
       .ph-check-row { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #0c4a6e; }
       .ph-primary-btn {
         width: 100%; padding: 10px; border-radius: 999px; border: none;
@@ -263,7 +316,6 @@
     styleEl.textContent = styles;
     document.head.appendChild(styleEl);
 
-    // Sabit yuvarlak açma butonu (her zaman erişilebilir)
     const launcher = document.createElement("button");
     launcher.id = LAUNCHER_ID;
     launcher.title = "Pianisthor AI (Alt+P)";
@@ -299,15 +351,18 @@
       </div>
 
       <div class="ph-media-preview" id="ph-media-preview">
-        <span id="ph-media-name"></span>
-        <button class="ph-remove-media" id="ph-remove-media">${ICONS.close}</button>
+        <div class="ph-media-info">
+          <img class="ph-media-thumb" id="ph-media-thumb" alt="Önizleme" />
+          <span class="ph-media-name" id="ph-media-name"></span>
+        </div>
+        <button class="ph-remove-media" id="ph-remove-media" title="Kaldır">${ICONS.close}</button>
       </div>
 
       <div class="ph-input-wrap" id="ph-input-wrap">
         <div class="ph-input-pill">
           <input type="file" id="ph-media-input" accept="image/*,video/*" style="display:none" />
           <button class="ph-pill-btn" id="ph-media-btn" title="Fotoğraf veya Video">${ICONS.camera}</button>
-          <input class="ph-input" id="ph-input" type="text" placeholder="Bir şey sor veya görev ver..." />
+          <input class="ph-input" id="ph-input" type="text" placeholder="Sor, görev ver veya Ctrl+V foto yapıştır..." />
           <button class="ph-pill-btn" id="ph-mic-btn" title="Sesle Yaz">${ICONS.mic}</button>
           <button class="ph-live-btn" id="ph-live-btn" title="Canlı Sesli Sohbet">${ICONS.live}</button>
           <button class="ph-send-btn" id="ph-send" title="Gönder">${ICONS.send}</button>
@@ -360,6 +415,7 @@
     const inputEl = root.querySelector("#ph-input");
     const mediaInput = root.querySelector("#ph-media-input");
     const mediaPreviewEl = root.querySelector("#ph-media-preview");
+    const mediaThumbEl = root.querySelector("#ph-media-thumb");
     const mediaNameEl = root.querySelector("#ph-media-name");
     const micBtn = root.querySelector("#ph-mic-btn");
     const liveOverlay = root.querySelector("#ph-live-overlay");
@@ -379,23 +435,36 @@
     const statusEl = root.querySelector("#ph-settings-status");
 
     function saveHistory() {
-      chrome.storage.local.set({ chatHistory: chatHistory.slice(-24) });
+      const clean = chatHistory.slice(-24).map((m) => ({
+        role: m.role,
+        text: m.text
+      }));
+      chrome.storage.local.set({ chatHistory: clean });
     }
 
-    function addMessage(role, text) {
+    function addMessage(role, text, imageUrl) {
       const div = document.createElement("div");
       div.className = `ph-msg ${role}`;
-      div.textContent = text;
+      if (imageUrl) {
+        const img = document.createElement("img");
+        img.className = "ph-msg-img";
+        img.src = imageUrl;
+        img.alt = "Görsel";
+        div.appendChild(img);
+      }
+      const span = document.createElement("span");
+      span.textContent = text;
+      div.appendChild(span);
       messagesEl.appendChild(div);
       messagesEl.scrollTop = messagesEl.scrollHeight;
-      return div;
+      return span;
     }
 
     function showWelcome() {
       messagesEl.innerHTML = "";
       addMessage(
         "assistant",
-        "Hazırım. Açık sayfayı özetletebilir, ekrandan soru çözebilir, mesaj/plan yazdırabilir ya da iki kez el şaklatarak sesli konuşmayı başlatabilirsin."
+        "Hazırım. Açık sayfayı özetletebilir, fotoğraf yükleyip/yapıştırıp çözdürebilir, ekrandan soru seçebilir ya da iki kez el şaklatarak sesli konuşmayı başlatabilirsin."
       );
     }
 
@@ -426,7 +495,6 @@
       threshSlider.value = String(snapThreshold);
     }
 
-    // Kayıtlı ayarları ve sohbeti yükle
     chrome.storage.local.get(
       ["chatHistory", "snapModeEnabled", "snapThreshold", "wakeWordEnabled", "apiKey", "modelName"],
       (data) => {
@@ -442,7 +510,6 @@
         wakewordCheck.checked = wakeWordEnabled;
         snapToggleBtn.classList.toggle("active", snapModeEnabled);
         updateMeterLine();
-        if (snapModeEnabled || wakeWordEnabled) startWakeSystems();
       }
     );
 
@@ -453,11 +520,9 @@
       }
       isSpeakingNow = true;
       window.speechSynthesis.cancel();
-
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = "tr-TR";
       utter.rate = 1.05;
-
       let done = false;
       const finish = () => {
         if (done) return;
@@ -492,8 +557,47 @@
     function clearPendingMedia() {
       pendingMedia = null;
       mediaPreviewEl.classList.remove("show");
+      mediaThumbEl.classList.remove("show");
+      mediaThumbEl.removeAttribute("src");
       mediaNameEl.textContent = "";
       mediaInput.value = "";
+    }
+
+    async function attachFile(file) {
+      if (!file) return;
+      const isImage = file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(file.name || "");
+      try {
+        if (isImage) {
+          const compressed = await compressImageFile(file);
+          pendingMedia = compressed;
+          mediaThumbEl.src = compressed.previewUrl;
+          mediaThumbEl.classList.add("show");
+          mediaNameEl.textContent = compressed.name;
+          mediaPreviewEl.classList.add("show");
+          openPanel();
+          setSettingsView(false);
+        } else {
+          if (file.size > 15 * 1024 * 1024) {
+            addMessage("assistant", "Video çok büyük (en fazla 15 MB).");
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            pendingMedia = {
+              mimeType: file.type || "video/mp4",
+              data: reader.result.split(",")[1],
+              previewUrl: null,
+              name: file.name || "video.mp4"
+            };
+            mediaThumbEl.classList.remove("show");
+            mediaNameEl.textContent = pendingMedia.name;
+            mediaPreviewEl.classList.add("show");
+          };
+          reader.readAsDataURL(file);
+        }
+      } catch (err) {
+        addMessage("assistant", "Dosya eklenemedi: " + err.message);
+      }
     }
 
     function setSettingsView(open) {
@@ -505,13 +609,12 @@
       inputWrapEl.style.display = open ? "none" : "block";
       if (open) {
         mediaPreviewEl.classList.remove("show");
-        startSnapDetection(); // Canlı ölçerin çalışması için mikrofonu aç
+        startSnapDetection();
       } else if (pendingMedia) {
         mediaPreviewEl.classList.add("show");
       }
     }
 
-    // Sabit açma butonu tıklaması
     launcher.addEventListener("click", () => {
       togglePanel();
       if (snapAudioCtx && snapAudioCtx.state === "suspended") {
@@ -561,7 +664,7 @@
       chrome.storage.local.set({ snapModeEnabled });
       if (snapModeEnabled) {
         startWakeSystems();
-        addMessage("assistant", "Çift şaklatma açıldı. Hata olursa Ayarlar > Canlı Ölçer'den eşiği ayarlayabilirsin.");
+        addMessage("assistant", "Çift şaklatma açıldı. Gerekirse Ayarlar > Canlı Ölçer'den eşiği ayarla.");
       } else {
         stopSnapDetection();
         addMessage("assistant", "Şaklatma ile açma kapatıldı.");
@@ -596,24 +699,25 @@
       });
     });
 
-    // Medya yükleme
+    // Dosya seçme ve Ctrl+V yapıştırma
     root.querySelector("#ph-media-btn").addEventListener("click", () => mediaInput.click());
     root.querySelector("#ph-remove-media").addEventListener("click", clearPendingMedia);
     mediaInput.addEventListener("change", (e) => {
       const file = e.target.files?.[0];
-      if (!file) return;
-      if (file.size > 15 * 1024 * 1024) {
-        addMessage("assistant", "Dosya çok büyük (en fazla 15 MB).");
-        mediaInput.value = "";
-        return;
+      if (file) attachFile(file);
+    });
+    inputEl.addEventListener("paste", (e) => {
+      const items = e.clipboardData?.items || [];
+      for (const item of items) {
+        if (item.type.startsWith("image/")) {
+          const file = item.getAsFile();
+          if (file) {
+            e.preventDefault();
+            attachFile(file);
+            break;
+          }
+        }
       }
-      const reader = new FileReader();
-      reader.onload = () => {
-        pendingMedia = { mimeType: file.type, data: reader.result.split(",")[1], name: file.name };
-        mediaNameEl.textContent = file.name;
-        mediaPreviewEl.classList.add("show");
-      };
-      reader.readAsDataURL(file);
     });
 
     // Mesaj gönderme
@@ -624,28 +728,36 @@
       inputEl.value = "";
 
       const mediaToSend = pendingMedia;
-      const shown = displayOverride || (mediaToSend ? `${text || "Bu dosyayı incele."} [${mediaToSend.name}]` : text);
+      const shown = displayOverride || text || "Bu görseli incele ve çöz.";
+      const thumbUrl = mediaToSend?.previewUrl || null;
       clearPendingMedia();
 
-      addMessage("user", shown);
-      chatHistory.push({ role: "user", text: text || "Bu görseli/videoyu incele." });
+      addMessage("user", shown, thumbUrl);
+      chatHistory.push({ role: "user", text: text || "Bu görseli/videoyu incele ve açıkla." });
       saveHistory();
 
       const thinking = addMessage("assistant", "Düşünüyorum...");
-      chrome.runtime.sendMessage({ action: "CHAT_REQUEST", history: chatHistory, media: mediaToSend }, (res) => {
-        if (chrome.runtime.lastError) {
-          thinking.textContent = "Hata: " + chrome.runtime.lastError.message;
-          return;
+      chrome.runtime.sendMessage(
+        {
+          action: "CHAT_REQUEST",
+          history: chatHistory,
+          media: mediaToSend ? { mimeType: mediaToSend.mimeType, data: mediaToSend.data } : null
+        },
+        (res) => {
+          if (chrome.runtime.lastError) {
+            thinking.textContent = "Hata: " + chrome.runtime.lastError.message;
+            return;
+          }
+          if (res?.success) {
+            thinking.textContent = res.text;
+            chatHistory.push({ role: "assistant", text: res.text });
+            saveHistory();
+            if (voiceReplyEnabled) speakText(res.text);
+          } else {
+            thinking.textContent = "Hata: " + (res?.error || "Bilinmeyen hata.");
+          }
         }
-        if (res?.success) {
-          thinking.textContent = res.text;
-          chatHistory.push({ role: "assistant", text: res.text });
-          saveHistory();
-          if (voiceReplyEnabled) speakText(res.text);
-        } else {
-          thinking.textContent = "Hata: " + (res?.error || "Bilinmeyen hata.");
-        }
-      });
+      );
     }
 
     root.querySelector("#ph-send").addEventListener("click", () => sendChatMessage(inputEl.value));
@@ -656,7 +768,6 @@
       }
     });
 
-    // Günlük hayat kısayolları
     root.querySelectorAll(".ph-chip[data-prompt]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const p = btn.getAttribute("data-prompt");
@@ -681,7 +792,7 @@
       );
     });
 
-    // Stabil ve kalibre edilebilir çift şaklatma algılayıcı
+    // Kalibre edilebilir çift şaklatma algılayıcı
     async function startSnapDetection() {
       if (liveModeActive || snapStream || (!snapModeEnabled && !isSettingsOpen)) return;
       try {
@@ -719,8 +830,8 @@
 
         const loop = () => {
           if (liveModeActive || !snapStream) return;
-
           analyser.getByteFrequencyData(data);
+
           let lowSum = 0;
           for (let i = lowStart; i <= lowEnd; i++) lowSum += data[i];
           const lowAvg = lowSum / Math.max(1, lowEnd - lowStart + 1);
@@ -735,7 +846,6 @@
           const highAvg = highSum / Math.max(1, snapEnd - snapStart + 1);
           const score = Math.round(highAvg * 0.4 + highPeak * 0.6);
 
-          // Ayarlar açıksa canlı ölçer çubuğunu güncelle
           if (isSettingsOpen && meterFill) {
             meterFill.style.width = `${Math.min(100, Math.round((score / 120) * 100))}%`;
           }
@@ -831,7 +941,6 @@
       stopSnapDetection();
     }
 
-    // Tek seferlik mikrofon
     if (SpeechRec) {
       singleRecognition = new SpeechRec();
       singleRecognition.lang = "tr-TR";
@@ -861,7 +970,6 @@
       };
     }
 
-    // Canlı sesli sohbet
     function setOrbState(state, label, caption) {
       orbEl.className = `ph-orb ${state}`;
       liveStateEl.textContent = label;
@@ -961,12 +1069,13 @@
     root.querySelector("#ph-live-btn").addEventListener("click", () => startLiveMode());
     root.querySelector("#ph-live-end").addEventListener("click", stopLiveMode);
 
-    // Ekrandan alan seçme
+    // Ekrandan alan seçme (panelin fotoğrafa girmesini önleyerek)
     function startScreenCapture() {
       if (document.getElementById("pianisthor-overlay")) return;
       if (liveModeActive) stopLiveMode();
       const wasVisible = panelVisible;
       if (wasVisible) root.classList.remove("open");
+      launcher.style.display = "none";
 
       const overlay = document.createElement("div");
       overlay.id = "pianisthor-overlay";
@@ -983,14 +1092,28 @@
       document.body.appendChild(overlay);
 
       let startX = 0, startY = 0, selecting = false;
-      const cleanup = () => { overlay.remove(); window.removeEventListener("keydown", onEsc); };
-      const onEsc = (e) => { if (e.key === "Escape") { cleanup(); if (wasVisible) root.classList.add("open"); } };
+      const cleanup = () => {
+        overlay.remove();
+        launcher.style.display = "flex";
+        window.removeEventListener("keydown", onEsc);
+      };
+      const onEsc = (e) => {
+        if (e.key === "Escape") {
+          cleanup();
+          if (wasVisible) root.classList.add("open");
+        }
+      };
       window.addEventListener("keydown", onEsc);
 
       overlay.addEventListener("mousedown", (e) => {
-        selecting = true; startX = e.clientX; startY = e.clientY;
-        box.style.left = `${startX}px`; box.style.top = `${startY}px`;
-        box.style.width = "0px"; box.style.height = "0px"; box.style.display = "block";
+        selecting = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        box.style.left = `${startX}px`;
+        box.style.top = `${startY}px`;
+        box.style.width = "0px";
+        box.style.height = "0px";
+        box.style.display = "block";
       });
       overlay.addEventListener("mousemove", (e) => {
         if (!selecting) return;
@@ -1002,35 +1125,50 @@
       overlay.addEventListener("mouseup", (e) => {
         if (!selecting) return;
         selecting = false;
-        const left = Math.min(startX, e.clientX), top = Math.min(startY, e.clientY);
-        const width = Math.abs(e.clientX - startX), height = Math.abs(e.clientY - startY);
+        const left = Math.min(startX, e.clientX);
+        const top = Math.min(startY, e.clientY);
+        const width = Math.abs(e.clientX - startX);
+        const height = Math.abs(e.clientY - startY);
         cleanup();
-        if (width < 12 || height < 12) { if (wasVisible) root.classList.add("open"); return; }
+        if (width < 12 || height < 12) {
+          if (wasVisible) root.classList.add("open");
+          return;
+        }
 
-        openPanel(); setSettingsView(false);
-        addMessage("user", "Ekrandan alan seçtim.");
-        const thinking = addMessage("assistant", "İnceliyorum...");
-        setTimeout(() => {
-          chrome.runtime.sendMessage({
-            action: "CAPTURE_AREA",
-            area: { left, top, width, height, devicePixelRatio: window.devicePixelRatio || 1 },
-            history: chatHistory
-          }, (res) => {
-            if (chrome.runtime.lastError) {
-              thinking.textContent = "Hata: " + chrome.runtime.lastError.message;
-              return;
-            }
-            if (res?.success) {
-              thinking.textContent = res.text;
-              chatHistory.push({ role: "user", text: "[Ekran görüntüsü]" });
-              chatHistory.push({ role: "assistant", text: res.text });
-              saveHistory();
-              if (voiceReplyEnabled) speakText(res.text);
-            } else {
-              thinking.textContent = "Hata: " + (res?.error || "Bilinmeyen hata.");
-            }
+        // Seçim katmanı ve panel tamamen kaybolduktan sonra ekran görüntüsü al
+        launcher.style.display = "none";
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            setTimeout(() => {
+              chrome.runtime.sendMessage(
+                {
+                  action: "CAPTURE_AREA",
+                  area: { left, top, width, height, devicePixelRatio: window.devicePixelRatio || 1 },
+                  history: chatHistory
+                },
+                (res) => {
+                  launcher.style.display = "flex";
+                  openPanel();
+                  setSettingsView(false);
+                  if (chrome.runtime.lastError) {
+                    addMessage("assistant", "Hata: " + chrome.runtime.lastError.message);
+                    return;
+                  }
+                  if (res?.success) {
+                    addMessage("user", "Ekrandan alan seçtim.", res.preview || null);
+                    addMessage("assistant", res.text);
+                    chatHistory.push({ role: "user", text: "[Ekran görüntüsü]" });
+                    chatHistory.push({ role: "assistant", text: res.text });
+                    saveHistory();
+                    if (voiceReplyEnabled) speakText(res.text);
+                  } else {
+                    addMessage("assistant", "Hata: " + (res?.error || "Bilinmeyen hata."));
+                  }
+                }
+              );
+            }, 180);
           });
-        }, 60);
+        });
       });
     }
 
@@ -1042,7 +1180,6 @@
       if (message.action === "START_CAPTURE") startScreenCapture();
     });
 
-    // Tarayıcı ilk tıklamadan sonra mikrofonu uyandırır
     const unlock = () => {
       if (snapAudioCtx && snapAudioCtx.state === "suspended") {
         snapAudioCtx.resume().catch(() => {});

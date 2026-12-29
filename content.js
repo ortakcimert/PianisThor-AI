@@ -3,14 +3,25 @@
   window.__pianisthorLoaded = true;
 
   const ROOT_ID = "pianisthor-ai-root";
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
   let chatHistory = [];
   let isSettingsOpen = false;
   let panelVisible = false;
   let voiceReplyEnabled = true;
   let pendingMedia = null;
+
   let liveModeActive = false;
   let liveRecognition = null;
   let singleRecognition = null;
+  let wakeModeEnabled = false;
+  let wakeRecognition = null;
+
+  let lastFinalText = "";
+  let lastFinalAt = 0;
+  let isSendingVoice = false;
+  let isSpeakingNow = false;
+  let lastSpeakEndAt = 0;
 
   const ICONS = {
     crop: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>`,
@@ -74,11 +85,17 @@
       width: 31px; height: 31px; border-radius: 50%;
       border: 1px solid rgba(255, 255, 255, 0.85);
       background: rgba(255, 255, 255, 0.6); color: #0369a1;
+      font-size: 11px; font-weight: 800;
       cursor: pointer; display: flex; align-items: center; justify-content: center;
       transition: background 0.15s, transform 0.1s;
     }
     .ph-icon-btn:hover { background: rgba(255, 255, 255, 0.95); }
     .ph-icon-btn:active { transform: scale(0.94); }
+    .ph-icon-btn.active {
+      background: #0284c7;
+      color: #fff;
+      border-color: #38bdf8;
+    }
     .ph-messages {
       flex: 1; overflow-y: auto; padding: 14px;
       display: flex; flex-direction: column; gap: 10px; user-select: text;
@@ -232,6 +249,7 @@
         <span class="ph-author">by Mert Ortakcı</span>
       </div>
       <div class="ph-actions">
+        <button class="ph-icon-btn" id="ph-wake-toggle" title="Hey Pianist Uyandırma Modu (Aç/Kapat)">HP</button>
         <button class="ph-icon-btn" id="ph-voice-toggle" title="Sesli Okumayı Aç/Kapat">${ICONS.volumeOn}</button>
         <button class="ph-icon-btn" id="ph-capture-icon" title="Ekrandan Soru Seç (Alt+S)">${ICONS.crop}</button>
         <button class="ph-icon-btn" id="ph-clear-btn" title="Sohbeti Temizle">${ICONS.trash}</button>
@@ -303,6 +321,7 @@
   const liveCaptionEl = root.querySelector("#ph-live-caption");
   const orbEl = root.querySelector("#ph-orb");
   const voiceToggleBtn = root.querySelector("#ph-voice-toggle");
+  const wakeToggleBtn = root.querySelector("#ph-wake-toggle");
   const settingsEl = root.querySelector("#ph-settings");
   const keyInput = root.querySelector("#ph-key-input");
   const modelInput = root.querySelector("#ph-model-input");
@@ -322,20 +341,69 @@
       if (onEndCallback) onEndCallback();
       return;
     }
+    isSpeakingNow = true;
     window.speechSynthesis.cancel();
+
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = "tr-TR";
     utter.rate = 1.05;
-    utter.onend = () => { if (onEndCallback) onEndCallback(); };
-    utter.onerror = () => { if (onEndCallback) onEndCallback(); };
+
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      isSpeakingNow = false;
+      lastSpeakEndAt = Date.now();
+      if (onEndCallback) onEndCallback();
+    };
+
+    utter.onend = finish;
+    utter.onerror = finish;
     window.speechSynthesis.speak(utter);
+  }
+
+  function isDuplicateSpeech(text) {
+    const clean = (text || "")
+      .toLowerCase()
+      .replace(/[.,!?;:"'()]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const now = Date.now();
+    if (!clean) return true;
+    if (clean === lastFinalText && now - lastFinalAt < 3500) {
+      return true;
+    }
+    lastFinalText = clean;
+    lastFinalAt = now;
+    return false;
+  }
+
+  function extractFinalTranscript(event) {
+    let finalChunk = "";
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      if (event.results[i].isFinal) {
+        finalChunk += event.results[i][0].transcript + " ";
+      }
+    }
+    return finalChunk.trim();
+  }
+
+  function hasWakeWord(text) {
+    const t = (text || "").toLowerCase();
+    return (
+      t.includes("hey pianist") ||
+      t.includes("hey piyanist") ||
+      t.includes("ey pianist") ||
+      t.includes("ey piyanist") ||
+      t.includes("hey pianisthor")
+    );
   }
 
   function showWelcome() {
     messagesEl.innerHTML = "";
     addMessage(
       "assistant",
-      "Merhaba! Ben Pianisthor AI.\nYazabilir, fotoğraf/video yükleyebilir, ekrandan soru seçebilir ya da dalga tuşuyla canlı sesli sohbet başlatabilirsin."
+      "Merhaba! Ben Pianisthor AI.\nYazabilir, fotoğraf/video yükleyebilir, ekrandan soru seçebilir, dalga tuşuyla canlı sesli sohbet başlatabilir ya da HP tuşuyla \"Hey Pianist\" uyandırma modunu açabilirsin."
     );
   }
   showWelcome();
@@ -402,13 +470,17 @@
   voiceToggleBtn.addEventListener("click", () => {
     voiceReplyEnabled = !voiceReplyEnabled;
     voiceToggleBtn.innerHTML = voiceReplyEnabled ? ICONS.volumeOn : ICONS.volumeOff;
-    if (!voiceReplyEnabled && "speechSynthesis" in window) window.speechSynthesis.cancel();
+    if (!voiceReplyEnabled && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      isSpeakingNow = false;
+    }
   });
   root.querySelector("#ph-settings-btn").addEventListener("click", () => setSettingsView(!isSettingsOpen));
   root.querySelector("#ph-back-chat").addEventListener("click", () => setSettingsView(false));
   root.querySelector("#ph-clear-btn").addEventListener("click", () => {
     chatHistory = [];
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    isSpeakingNow = false;
     showWelcome();
   });
   root.querySelector("#ph-save-settings").addEventListener("click", () => {
@@ -479,32 +551,96 @@
     btn.addEventListener("click", () => sendChatMessage(btn.getAttribute("data-prompt")));
   });
 
-  // Tek seferlik mikrofon (yazdırma)
-  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // "Hey Pianist" Uyandırma Modu
+  function startWakeListening() {
+    if (!wakeModeEnabled || liveModeActive || !SpeechRec) return;
+    if (!wakeRecognition) {
+      wakeRecognition = new SpeechRec();
+      wakeRecognition.lang = "tr-TR";
+      wakeRecognition.continuous = true;
+      wakeRecognition.interimResults = true;
+
+      wakeRecognition.onresult = (event) => {
+        if (!wakeModeEnabled || liveModeActive || isSpeakingNow) return;
+        let combined = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          combined += event.results[i][0].transcript + " ";
+        }
+        if (hasWakeWord(combined)) {
+          try { wakeRecognition.abort(); } catch {}
+          openPanel();
+          setSettingsView(false);
+          startLiveMode("Dinliyorum...");
+        }
+      };
+
+      wakeRecognition.onend = () => {
+        if (wakeModeEnabled && !liveModeActive) {
+          setTimeout(() => {
+            if (wakeModeEnabled && !liveModeActive) {
+              try { wakeRecognition.start(); } catch {}
+            }
+          }, 350);
+        }
+      };
+
+      wakeRecognition.onerror = () => {};
+    }
+    try { wakeRecognition.start(); } catch {}
+  }
+
+  function stopWakeListening() {
+    if (wakeRecognition) {
+      try { wakeRecognition.abort(); } catch {}
+    }
+  }
+
+  wakeToggleBtn.addEventListener("click", () => {
+    wakeModeEnabled = !wakeModeEnabled;
+    wakeToggleBtn.classList.toggle("active", wakeModeEnabled);
+    if (wakeModeEnabled) {
+      addMessage("assistant", "\"Hey Pianist\" uyandırma modu açıldı. Seslendiğinde uyanacağım.");
+      startWakeListening();
+    } else {
+      stopWakeListening();
+      addMessage("assistant", "\"Hey Pianist\" uyandırma modu kapatıldı.");
+    }
+  });
+
+  // Tek seferlik mikrofon (yazma kutusu için)
   if (SpeechRec) {
     singleRecognition = new SpeechRec();
     singleRecognition.lang = "tr-TR";
     singleRecognition.interimResults = false;
+    singleRecognition.continuous = false;
 
     micBtn.addEventListener("click", () => {
       if (liveModeActive) stopLiveMode();
+      stopWakeListening();
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      isSpeakingNow = false;
       if (micBtn.classList.contains("listening")) {
         singleRecognition.stop();
       } else {
         try { singleRecognition.start(); } catch {}
       }
     });
+
     singleRecognition.onstart = () => micBtn.classList.add("listening");
-    singleRecognition.onresult = (e) => {
-      inputEl.value = e.results[0][0].transcript;
-      sendChatMessage(inputEl.value);
+    singleRecognition.onresult = (event) => {
+      const transcript = extractFinalTranscript(event);
+      if (isDuplicateSpeech(transcript)) return;
+      inputEl.value = transcript;
+      sendChatMessage(transcript);
     };
     singleRecognition.onerror = () => micBtn.classList.remove("listening");
-    singleRecognition.onend = () => micBtn.classList.remove("listening");
+    singleRecognition.onend = () => {
+      micBtn.classList.remove("listening");
+      if (wakeModeEnabled && !liveModeActive) startWakeListening();
+    };
   }
 
-  // Canlı Sesli Sohbet (bir sen, bir ben)
+  // CANLI SESLİ SOHBET (Tekrarsız, Yankı Kilitli, Eller Serbest)
   function setOrbState(state, label, caption) {
     orbEl.className = `ph-orb ${state}`;
     liveStateEl.textContent = label;
@@ -512,18 +648,24 @@
   }
 
   function startLiveListening() {
-    if (!liveModeActive || !liveRecognition) return;
+    if (!liveModeActive || !liveRecognition || isSendingVoice || isSpeakingNow) return;
+    if (Date.now() - lastSpeakEndAt < 900) {
+      setTimeout(startLiveListening, 300);
+      return;
+    }
     setOrbState("listening", "Dinliyorum...");
     try { liveRecognition.start(); } catch {}
   }
 
-  function startLiveMode() {
+  function startLiveMode(initialText) {
     if (!SpeechRec) {
       addMessage("assistant", "Bu tarayıcı canlı ses tanımayı desteklemiyor.");
       return;
     }
+    stopWakeListening();
     setSettingsView(false);
     liveModeActive = true;
+    isSendingVoice = false;
     messagesEl.style.display = "none";
     quickEl.style.display = "none";
     inputWrapEl.style.display = "none";
@@ -535,47 +677,63 @@
       liveRecognition.lang = "tr-TR";
       liveRecognition.interimResults = false;
       liveRecognition.continuous = false;
+      liveRecognition.maxAlternatives = 1;
 
       liveRecognition.onresult = (event) => {
-        if (!liveModeActive) return;
-        const transcript = (event.results[0][0].transcript || "").trim();
-        if (!transcript) { startLiveListening(); return; }
+        if (!liveModeActive || isSendingVoice || isSpeakingNow) return;
+        const transcript = extractFinalTranscript(event);
+        if (!transcript || isDuplicateSpeech(transcript)) return;
+
+        isSendingVoice = true;
+        try { liveRecognition.abort(); } catch {}
 
         setOrbState("thinking", "Düşünüyorum...", `Sen: "${transcript}"`);
         addMessage("user", transcript);
         chatHistory.push({ role: "user", text: transcript });
 
         chrome.runtime.sendMessage({ action: "CHAT_REQUEST", history: chatHistory }, (res) => {
-          if (!liveModeActive) return;
+          if (!liveModeActive) { isSendingVoice = false; return; }
           const reply = res?.success ? res.text : `Hata: ${res?.error || "Yanıt alınamadı."}`;
           addMessage("assistant", reply);
           if (res?.success) chatHistory.push({ role: "assistant", text: reply });
 
           setOrbState("speaking", "Konuşuyorum...", reply);
           speakText(reply, () => {
-            if (liveModeActive) setTimeout(startLiveListening, 250);
+            isSendingVoice = false;
+            if (liveModeActive) {
+              setTimeout(startLiveListening, 350);
+            }
           });
         });
       };
 
       liveRecognition.onerror = () => {
-        if (liveModeActive && !window.speechSynthesis.speaking) {
-          setTimeout(startLiveListening, 450);
+        if (liveModeActive && !isSendingVoice && !isSpeakingNow) {
+          setTimeout(startLiveListening, 600);
         }
       };
 
       liveRecognition.onend = () => {
-        if (liveModeActive && orbEl.classList.contains("listening") && !window.speechSynthesis.speaking) {
-          setTimeout(startLiveListening, 350);
+        if (liveModeActive && !isSendingVoice && !isSpeakingNow) {
+          setTimeout(startLiveListening, 500);
         }
       };
     }
 
-    startLiveListening();
+    if (initialText) {
+      setOrbState("speaking", "Dinliyorum...", initialText);
+      speakText(initialText, () => {
+        if (liveModeActive) startLiveListening();
+      });
+    } else {
+      startLiveListening();
+    }
   }
 
   function stopLiveMode() {
     liveModeActive = false;
+    isSendingVoice = false;
+    isSpeakingNow = false;
     if (liveRecognition) { try { liveRecognition.abort(); } catch {} }
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
     liveOverlay.classList.remove("open");
@@ -583,9 +741,10 @@
     quickEl.style.display = "flex";
     inputWrapEl.style.display = "block";
     if (pendingMedia) mediaPreviewEl.classList.add("show");
+    if (wakeModeEnabled) startWakeListening();
   }
 
-  liveBtn.addEventListener("click", startLiveMode);
+  liveBtn.addEventListener("click", () => startLiveMode());
   root.querySelector("#ph-live-end").addEventListener("click", stopLiveMode);
 
   // Ekrandan soru seçme (Alt+S)

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Pianisthor AI",
-  "version": "2.0.0",
-  "description": "Günlük hayat, sayfa özetleme, ekran soru çözme ve çift şaklatma ile uyanan akıllı asistan.",
+  "version": "2.1.0",
+  "description": "Günlük hayat, sayfa özetleme, fotoğraf/ekran soru çözme ve çift şaklatma ile uyanan asistan.",
   "permissions": ["activeTab", "scripting", "storage", "tabs"],
   "host_permissions": ["<all_urls>"],
   "action": {

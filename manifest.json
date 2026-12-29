@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Pianisthor AI",
-  "version": "2.4",
-  "description": "by Mert Ortakcı — Gündem takipli, sesli, görüntülü ve şaklatma ile uyanan ders asistanı.",
+  "version": "2.5",
+  "description": "by Mert Ortakcı — Otomatik uyanan, şaklatma ve gündem destekli sesli ders asistanı.",
   "permissions": ["activeTab", "scripting", "storage", "sidePanel"],
   "host_permissions": ["<all_urls>", "https://generativelanguage.googleapis.com/*"],
   "icons": {
@@ -24,6 +24,13 @@
   "background": {
     "service_worker": "background.js"
   },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
   "commands": {
     "start-capture": {
       "suggested_key": {

@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Pianisthor AI",
+  "version": "2.0",
+  "description": "by Mert Ortakcı — Ekranda yüzen akıllı ders ve soru çözme asistanı.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["<all_urls>", "https://generativelanguage.googleapis.com/*"],
+  "action": {
+    "default_title": "Pianisthor AI'ı Aç/Kapat"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "commands": {
+    "start-capture": {
+      "suggested_key": {
+        "default": "Alt+S"
+      },
+      "description": "Pianisthor AI ile ekrandan soru seç ve çöz"
+    },
+    "toggle-panel": {
+      "suggested_key": {
+        "default": "Alt+P"
+      },
+      "description": "Pianisthor AI yüzen menüsünü aç/kapat"
+    }
+  }
+}

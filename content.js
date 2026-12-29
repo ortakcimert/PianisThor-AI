@@ -14,7 +14,7 @@
   let liveModeActive = false;
   let liveRecognition = null;
   let singleRecognition = null;
-  let wakeModeEnabled = true; // Varsayılan açık: HP tuşuna basmaya gerek yok
+  let wakeModeEnabled = true;
   let wakeRecognition = null;
 
   let snapStream = null;
@@ -393,7 +393,6 @@
     return finalChunk.trim();
   }
 
-  // Genişletilmiş uyandırma kelimesi kontrolü
   function hasWakeWord(text) {
     const t = (text || "").toLowerCase().trim();
     return (
@@ -414,7 +413,7 @@
     messagesEl.innerHTML = "";
     addMessage(
       "assistant",
-      "Selam! Ben Pianisthor AI.\nOtomatik uyandırma açık: \"Pianisthor\" / \"Hey Pianist\" de ya da iki kere el şaklat, hemen geleyim."
+      "Selam! Ben Pianisthor AI.\nOtomatik uyandırma açık: iki kere el şaklat ya da \"Pianisthor\" de, hemen geleyim."
     );
   }
   showWelcome();
@@ -562,15 +561,15 @@
     btn.addEventListener("click", () => sendChatMessage(btn.getAttribute("data-prompt")));
   });
 
-  // Yüksek hassasiyetli çift şaklatma / alkış algılayıcı
+  // Dengeli ve sadece ani şaklatmalarda uyanan algılayıcı
   async function startSnapDetection() {
     if (!wakeModeEnabled || liveModeActive || snapStream) return;
     try {
       snapStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
-          noiseSuppression: false, // Şaklatma ve alkışı bastırmaması için kapalı!
-          autoGainControl: true    // Kısık sesleri otomatik yükseltir
+          noiseSuppression: false,
+          autoGainControl: true
         }
       });
       snapAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -580,12 +579,13 @@
       const source = snapAudioCtx.createMediaStreamSource(snapStream);
       const analyser = snapAudioCtx.createAnalyser();
       analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.2;
+      analyser.smoothingTimeConstant = 0.15;
       source.connect(analyser);
 
       const data = new Uint8Array(analyser.frequencyBinCount);
       let wasLoud = false;
       let firstSnapTime = 0;
+      let prevAvg = 0;
 
       const checkVolume = () => {
         if (!wakeModeEnabled || liveModeActive || !snapStream) return;
@@ -593,26 +593,28 @@
         if (!isSpeakingNow) {
           analyser.getByteFrequencyData(data);
 
-          // Hem orta (alkış) hem tiz (parmak şaklatma) bantlardaki enerjiyi ölç
+          // Sadece şaklatmanın baskın olduğu tiz frekans aralığı (konuşmayı eler)
           let energySum = 0;
           let peak = 0;
-          const startBin = 8;
-          const endBin = Math.min(96, data.length);
+          const startBin = 24;
+          const endBin = Math.min(92, data.length);
           for (let i = startBin; i < endBin; i++) {
             const v = data[i];
             energySum += v;
             if (v > peak) peak = v;
           }
-          const avgEnergy = energySum / (endBin - startBin);
-          const score = avgEnergy * 0.6 + peak * 0.4;
+          const avgHigh = energySum / (endBin - startBin);
+          const score = avgHigh * 0.55 + peak * 0.45;
+          const isSharpJump = avgHigh > prevAvg * 1.9 + 12;
+          prevAvg = avgHigh;
 
           const now = Date.now();
-          const THRESHOLD = 45; // Hassas algılama (çok sık yanlış tetiklenirse 60 yap, hâlâ zorsa 35 yap)
+          const THRESHOLD = 68; // Çok hassassa 76, zor algılıyorsa 60 yap
 
-          if (score > THRESHOLD && !wasLoud) {
+          if (score > THRESHOLD && isSharpJump && !wasLoud) {
             wasLoud = true;
-            if (now - lastSnapAt > 120) {
-              if (firstSnapTime > 0 && now - firstSnapTime >= 140 && now - firstSnapTime <= 1100) {
+            if (now - lastSnapAt > 150) {
+              if (firstSnapTime > 0 && now - firstSnapTime >= 180 && now - firstSnapTime <= 900) {
                 firstSnapTime = 0;
                 lastSnapAt = now;
                 stopWakeListening();
@@ -625,11 +627,11 @@
                 lastSnapAt = now;
               }
             }
-          } else if (score < THRESHOLD * 0.55) {
+          } else if (score < THRESHOLD * 0.5) {
             wasLoud = false;
           }
 
-          if (firstSnapTime > 0 && now - firstSnapTime > 1150) {
+          if (firstSnapTime > 0 && now - firstSnapTime > 950) {
             firstSnapTime = 0;
           }
         }
@@ -658,7 +660,7 @@
     }
   }
 
-  // Sürekli Uyandırma Modu ("Pianisthor" / "Hey Pianist" + Çift Şaklatma)
+  // Sürekli Uyandırma Modu (Çift şaklatma + isteğe bağlı sesli uyandırma)
   function startWakeListening() {
     if (!wakeModeEnabled || liveModeActive) return;
 
@@ -715,7 +717,7 @@
     wakeModeEnabled = !wakeModeEnabled;
     wakeToggleBtn.classList.toggle("active", wakeModeEnabled);
     if (wakeModeEnabled) {
-      addMessage("assistant", "Otomatik uyandırma açık! \"Pianisthor\" de ya da iki kere el şaklat.");
+      addMessage("assistant", "Otomatik uyandırma açık! İki kere el şaklat ya da \"Pianisthor\" de.");
       startWakeListening();
     } else {
       stopWakeListening();

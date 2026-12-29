@@ -287,3 +287,201 @@
     quickEl.style.display = open ? "none" : "flex";
     inputAreaEl.style.display = open ? "none" : "flex";
     if (open)
+if (open) {
+      chrome.storage.local.get(["apiKey", "modelName"], (data) => {
+        keyInput.value = data.apiKey || "";
+        modelInput.value = data.modelName || "gemini-3.5-flash-lite";
+      });
+    }
+  }
+
+  // Sürükleme (Draggable Floating Menu)
+  const dragHandle = root.querySelector("#ph-drag-handle");
+  let dragging = false;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  dragHandle.addEventListener("mousedown", (e) => {
+    if (e.target.closest("button")) return;
+    dragging = true;
+    const rect = root.getBoundingClientRect();
+    offsetX = e.clientX - rect.left;
+    offsetY = e.clientY - rect.top;
+    root.style.right = "auto";
+    root.style.left = `${rect.left}px`;
+    root.style.top = `${rect.top}px`;
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const left = Math.max(0, Math.min(window.innerWidth - root.offsetWidth, e.clientX - offsetX));
+    const top = Math.max(0, Math.min(window.innerHeight - 60, e.clientY - offsetY));
+    root.style.left = `${left}px`;
+    root.style.top = `${top}px`;
+  });
+
+  window.addEventListener("mouseup", () => {
+    dragging = false;
+  });
+
+  // Buton olayları
+  root.querySelector("#ph-close-btn").addEventListener("click", () => {
+    panelVisible = false;
+    root.classList.remove("open");
+  });
+
+  root.querySelector("#ph-settings-btn").addEventListener("click", () => {
+    setSettingsView(!isSettingsOpen);
+  });
+
+  root.querySelector("#ph-back-chat").addEventListener("click", () => {
+    setSettingsView(false);
+  });
+
+  root.querySelector("#ph-clear-btn").addEventListener("click", () => {
+    chatHistory = [];
+    showWelcome();
+  });
+
+  root.querySelector("#ph-save-settings").addEventListener("click", () => {
+    const apiKey = keyInput.value.trim();
+    const modelName = modelInput.value.trim() || "gemini-3.5-flash-lite";
+    chrome.storage.local.set({ apiKey, modelName }, () => {
+      statusEl.textContent = "✓ Kaydedildi.";
+      setTimeout(() => { statusEl.textContent = ""; }, 2000);
+    });
+  });
+
+  root.querySelector("#ph-capture-icon").addEventListener("click", startScreenCapture);
+  root.querySelector("#ph-quick-shot").addEventListener("click", startScreenCapture);
+
+  root.querySelectorAll(".ph-chip[data-prompt]").forEach((btn) => {
+    btn.addEventListener("click", () => sendChatMessage(btn.getAttribute("data-prompt")));
+  });
+
+  root.querySelector("#ph-send").addEventListener("click", () => sendChatMessage(inputEl.value));
+  inputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendChatMessage(inputEl.value);
+    }
+  });
+
+  function sendChatMessage(rawText) {
+    const text = (rawText || "").trim();
+    if (!text) return;
+    setSettingsView(false);
+    inputEl.value = "";
+    addMessage("user", text);
+    chatHistory.push({ role: "user", text });
+
+    const thinkingBubble = addMessage("assistant", "Düşünüyorum...");
+    chrome.runtime.sendMessage({ action: "CHAT_REQUEST", history: chatHistory }, (response) => {
+      if (chrome.runtime.lastError) {
+        thinkingBubble.textContent = "Hata: " + chrome.runtime.lastError.message;
+        return;
+      }
+      if (response?.success) {
+        thinkingBubble.textContent = response.text;
+        chatHistory.push({ role: "assistant", text: response.text });
+      } else {
+        thinkingBubble.textContent = "Hata: " + (response?.error || "Bilinmeyen hata.");
+      }
+    });
+  }
+
+  function startScreenCapture() {
+    if (document.getElementById("pianisthor-overlay")) return;
+    const wasVisible = panelVisible;
+    if (wasVisible) root.classList.remove("open");
+
+    const overlay = document.createElement("div");
+    overlay.id = "pianisthor-overlay";
+    Object.assign(overlay.style, {
+      position: "fixed", inset: "0", background: "rgba(12, 74, 110, 0.28)",
+      cursor: "crosshair", zIndex: "2147483647"
+    });
+
+    const box = document.createElement("div");
+    Object.assign(box.style, {
+      position: "fixed", border: "2px solid #38bdf8", background: "rgba(186, 230, 253, 0.25)",
+      borderRadius: "6px", pointerEvents: "none", display: "none", zIndex: "2147483647"
+    });
+
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+
+    let startX = 0, startY = 0, selecting = false;
+    const cleanup = () => {
+      overlay.remove();
+      window.removeEventListener("keydown", onEsc);
+    };
+    const onEsc = (e) => {
+      if (e.key === "Escape") { cleanup(); if (wasVisible) root.classList.add("open"); }
+    };
+    window.addEventListener("keydown", onEsc);
+
+    overlay.addEventListener("mousedown", (e) => {
+      selecting = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      box.style.left = `${startX}px`;
+      box.style.top = `${startY}px`;
+      box.style.width = "0px";
+      box.style.height = "0px";
+      box.style.display = "block";
+    });
+
+    overlay.addEventListener("mousemove", (e) => {
+      if (!selecting) return;
+      box.style.left = `${Math.min(startX, e.clientX)}px`;
+      box.style.top = `${Math.min(startY, e.clientY)}px`;
+      box.style.width = `${Math.abs(e.clientX - startX)}px`;
+      box.style.height = `${Math.abs(e.clientY - startY)}px`;
+    });
+
+    overlay.addEventListener("mouseup", (e) => {
+      if (!selecting) return;
+      selecting = false;
+      const left = Math.min(startX, e.clientX);
+      const top = Math.min(startY, e.clientY);
+      const width = Math.abs(e.clientX - startX);
+      const height = Math.abs(e.clientY - startY);
+      cleanup();
+      if (width < 12 || height < 12) {
+        if (wasVisible) root.classList.add("open");
+        return;
+      }
+
+      openPanel();
+      setSettingsView(false);
+      addMessage("user", "📷 Ekrandan bir soru seçtim.");
+      const thinkingBubble = addMessage("assistant", "Soruyu inceliyorum...");
+
+      setTimeout(() => {
+        chrome.runtime.sendMessage({
+          action: "CAPTURE_AREA",
+          area: { left, top, width, height, devicePixelRatio: window.devicePixelRatio || 1 },
+          history: chatHistory
+        }, (response) => {
+          if (chrome.runtime.lastError) {
+            thinkingBubble.textContent = "Hata: " + chrome.runtime.lastError.message;
+            return;
+          }
+          if (response?.success) {
+            thinkingBubble.textContent = response.text;
+            chatHistory.push({ role: "user", text: "[Ekran görüntüsü ile soru soruldu]" });
+            chatHistory.push({ role: "assistant", text: response.text });
+          } else {
+            thinkingBubble.textContent = "Hata: " + (response?.error || "Bilinmeyen hata.");
+          }
+        });
+      }, 60);
+    });
+  }
+
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message.action === "TOGGLE_PANEL") togglePanel();
+    if (message.action === "START_CAPTURE") startScreenCapture();
+  });
+})();

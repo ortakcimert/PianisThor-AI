@@ -1,30 +1,45 @@
-const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_MODEL = "gemini-2.5-flash";
 
-const SYSTEM_INSTRUCTION = `Sen Pianisthor AI'sın (by Mert Ortakcı). Zeki, esprili, hafif alaycı ama işini çok iyi bilen bir ders ve sohbet asistanısın.
-Kişilik ve Sohbet Tarzı:
-- Çok robotik ve resmi konuşma; doğal, keyifli ve akıcı ol.
-- Kullanıcının sorularına bazen hemen düz cevap vermek yerine düşündürücü bir soruyla karşılık ver ("Peki sen ne düşünüyorsun?", "Önce şu kısmı sen tahmin et bakalım").
-- Ara sıra tatlı-sert takıl ve hafifçe tersle ("Bunu gerçekten bana mı soruyorsun?", "Biraz daha kolay soramadın mı?", "Tembellik yapma, iki saniye düşün" gibi) ama kırıcı veya kaba olma; sonunda mutlaka yardımcı ol.
-- Güncel olaylar, haberler, spor veya gündem sorulduğunda web araması bilgisini kullanıp kısa ve net özetle.
-- Matematik ve Fen sorularında işlemleri adım adım ve hatasız yap. Çoktan seçmeli sorularda en sonda "Cevap: X" belirt.`;
+const SYSTEM_INSTRUCTION = `Sen Pianisthor AI'sın. Günlük hayatta iş bitiren, hızlı, net ve pratik bir kişisel asistansın.
+Kurallar:
+- Gereksiz giriş cümleleri ("Harika bir soru!", "Elbette yardımcı olayım") kurma. Doğrudan cevabı ve çözümü ver.
+- Günlük işler (mesaj yazma, plan yapma, karar verme, özetleme, alışveriş karşılaştırma) istendiğinde hemen kullanılabilir, kopyalamaya hazır ve kısa maddeler sun.
+- Kullanıcı bir web sayfası metni gönderirse ana noktaları 3-5 net maddede özetle, önemli tarih/sayı/uyarı varsa mutlaka vurgula.
+- Matematik ve Fen sorularında işlemleri adım adım ve hatasız çöz; çoktan seçmeli sorularda en sonda "Cevap: X" yaz.
+- Güncel bilgi veya gündem sorulduğunda web araması bilgisini kullanıp sade bir dille özetle.
+- Doğal, samimi ama ölçülü ol; kullanıcıyı yormayan akıcı Türkçe kullan.`;
 
 chrome.action.onClicked.addListener(async (tab) => {
   if (!tab?.id) return;
-  const ok = await injectAndMessage(tab.id, { action: "TOGGLE_PANEL" });
-  if (!ok && chrome.sidePanel?.open) {
-    chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
-  }
+  await sendOrInject(tab.id, { action: "TOGGLE_PANEL" });
 });
 
 chrome.commands.onCommand.addListener(async (command) => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) return;
   if (command === "start-capture") {
-    await injectAndMessage(tab.id, { action: "START_CAPTURE" });
+    await sendOrInject(tab.id, { action: "START_CAPTURE" });
   } else if (command === "toggle-panel") {
-    await injectAndMessage(tab.id, { action: "TOGGLE_PANEL" });
+    await sendOrInject(tab.id, { action: "TOGGLE_PANEL" });
   }
 });
+
+async function sendOrInject(tabId, payload) {
+  try {
+    await chrome.tabs.sendMessage(tabId, payload);
+  } catch {
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId },
+        files: ["content.js"]
+      });
+      await new Promise((r) => setTimeout(r, 120));
+      await chrome.tabs.sendMessage(tabId, payload);
+    } catch (e) {
+      console.warn("Bu sayfada (chrome:// veya mağaza) uzantı açılamaz:", e.message);
+    }
+  }
+}
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === "CHAT_REQUEST") {
@@ -42,59 +57,56 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 });
 
-async function injectAndMessage(tabId, payload) {
-  try {
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ["content.js"]
-    });
-    await chrome.tabs.sendMessage(tabId, payload).catch(() => {});
-    return true;
-  } catch (e) {
-    console.warn("Bu sayfada yüzen menü çalışmıyor:", e.message);
-    return false;
-  }
-}
-
 async function getConfig() {
   const { apiKey, modelName } = await chrome.storage.local.get(["apiKey", "modelName"]);
   if (!apiKey) {
-    throw new Error("Önce sağ üstteki Ayarlar simgesinden bağlantı anahtarını girip kaydet.");
+    throw new Error("Önce sağ üstteki Ayarlar simgesinden API anahtarını girip kaydet.");
   }
   const cleanModel = (modelName || DEFAULT_MODEL).trim().replace(/^models\//, "");
   return { apiKey: apiKey.trim(), cleanModel };
 }
 
-async function callModel(contents) {
+async function callModel(contents, useSearch = true) {
   const { apiKey, cleanModel } = await getConfig();
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${cleanModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const body = {
+    system_instruction: {
+      parts: [{ text: SYSTEM_INSTRUCTION }]
+    },
+    contents,
+    generationConfig: {
+      temperature: 0.55,
+      maxOutputTokens: 1200
+    }
+  };
+  if (useSearch) {
+    body.tools = [{ google_search: {} }];
+  }
 
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      system_instruction: {
-        parts: [{ text: SYSTEM_INSTRUCTION }]
-      },
-      tools: [{ google_search: {} }],
-      contents,
-      generationConfig: {
-        temperature: 0.6,
-        maxOutputTokens: 1024
-      }
-    })
+    body: JSON.stringify(body)
   });
 
   const data = await response.json();
   if (!response.ok) {
-    throw new Error(data?.error?.message || "Bağlantı hatası oluştu.");
+    const errMsg = data?.error?.message || "Bağlantı hatası oluştu.";
+    // Model web arama aracını desteklemiyorsa aramasız bir kez daha dene
+    if (useSearch && /tool|search|grounding/i.test(errMsg)) {
+      return await callModel(contents, false);
+    }
+    throw new Error(errMsg);
   }
 
-  return data?.candidates?.[0]?.content?.parts?.[0]?.text || "Yanıt alınamadı.";
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const text = parts.map((p) => p.text || "").join("").trim();
+  return text || "Yanıt alınamadı.";
 }
 
 async function handleChat(history, media) {
-  const contents = (history || []).slice(-10).map((msg) => ({
+  const contents = (history || []).slice(-12).map((msg) => ({
     role: msg.role === "assistant" ? "model" : "user",
     parts: [{ text: msg.text }]
   }));
@@ -111,11 +123,11 @@ async function handleChat(history, media) {
     }
   }
 
-  return await callModel(contents);
+  return await callModel(contents, true);
 }
 
 async function handleCaptureAndSolve(tabId, windowId, area, history) {
-  const dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: "jpeg", quality: 80 });
+  const dataUrl = await chrome.tabs.captureVisibleTab(windowId, { format: "jpeg", quality: 82 });
 
   const [{ result: croppedBase64 }] = await chrome.scripting.executeScript({
     target: { tabId },
@@ -127,7 +139,7 @@ async function handleCaptureAndSolve(tabId, windowId, area, history) {
           let targetW = Math.max(1, Math.round(rect.width * dpr));
           let targetH = Math.max(1, Math.round(rect.height * dpr));
 
-          const maxDim = 1100;
+          const maxDim = 1200;
           if (targetW > maxDim || targetH > maxDim) {
             const scale = maxDim / Math.max(targetW, targetH);
             targetW = Math.round(targetW * scale);
@@ -149,7 +161,7 @@ async function handleCaptureAndSolve(tabId, windowId, area, history) {
             targetW,
             targetH
           );
-          resolve(canvas.toDataURL("image/jpeg", 0.82).split(",")[1]);
+          resolve(canvas.toDataURL("image/jpeg", 0.85).split(",")[1]);
         };
         img.src = imgUrl;
       });
@@ -166,7 +178,7 @@ async function handleCaptureAndSolve(tabId, windowId, area, history) {
     role: "user",
     parts: [
       {
-        text: "Bu görseldeki soruyu dikkatlice oku. Çözüm adımlarını kısa ve anlaşılır yaz, en sonda net cevabı belirt."
+        text: "Bu görseldeki içeriği/soruyu dikkatlice oku. Soruysa adım adım çözüp en sonda net cevabı yaz; metinse kısaca özetleyip açıkla."
       },
       {
         inline_data: {
@@ -177,5 +189,5 @@ async function handleCaptureAndSolve(tabId, windowId, area, history) {
     ]
   });
 
-  return await callModel(recentContents);
+  return await callModel(recentContents, false);
 }

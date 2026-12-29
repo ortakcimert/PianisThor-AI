@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "Pianisthor AI",
-  "version": "2.0",
-  "description": "by Mert Ortakcı — Ekranda yüzen akıllı ders ve soru çözme asistanı.",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "version": "2.1",
+  "description": "by Mert Ortakcı — Her Chrome ekranında çalışan akıllı ders ve soru çözme asistanı.",
+  "permissions": ["activeTab", "scripting", "storage", "sidePanel"],
   "host_permissions": ["<all_urls>", "https://generativelanguage.googleapis.com/*"],
   "icons": {
     "16": "icon128.png",
@@ -11,12 +11,15 @@
     "128": "icon128.png"
   },
   "action": {
-    "default_title": "Pianisthor AI'ı Aç/Kapat",
+    "default_title": "Pianisthor AI Yan Panelini Aç",
     "default_icon": {
       "16": "icon128.png",
       "48": "icon128.png",
       "128": "icon128.png"
     }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
   },
   "background": {
     "service_worker": "background.js"

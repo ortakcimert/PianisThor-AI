@@ -14,7 +14,7 @@
   let liveModeActive = false;
   let liveRecognition = null;
   let singleRecognition = null;
-  let wakeModeEnabled = false;
+  let wakeModeEnabled = true; // Varsayılan açık: HP tuşuna basmaya gerek yok
   let wakeRecognition = null;
 
   let snapStream = null;
@@ -254,7 +254,7 @@
         <span class="ph-author">by Mert Ortakcı</span>
       </div>
       <div class="ph-actions">
-        <button class="ph-icon-btn" id="ph-wake-toggle" title="Hey Pianist / Çift Şaklatma Uyandırma Modu">HP</button>
+        <button class="ph-icon-btn active" id="ph-wake-toggle" title="Otomatik Uyandırma Modu (Aç/Kapat)">HP</button>
         <button class="ph-icon-btn" id="ph-voice-toggle" title="Sesli Okumayı Aç/Kapat">${ICONS.volumeOn}</button>
         <button class="ph-icon-btn" id="ph-capture-icon" title="Ekrandan Soru Seç (Alt+S)">${ICONS.crop}</button>
         <button class="ph-icon-btn" id="ph-clear-btn" title="Sohbeti Temizle">${ICONS.trash}</button>
@@ -375,7 +375,7 @@
       .trim();
     const now = Date.now();
     if (!clean) return true;
-    if (clean === lastFinalText && now - lastFinalAt < 3500) {
+    if (clean === lastFinalText && now - lastFinalAt < 3200) {
       return true;
     }
     lastFinalText = clean;
@@ -393,14 +393,20 @@
     return finalChunk.trim();
   }
 
+  // Genişletilmiş uyandırma kelimesi kontrolü
   function hasWakeWord(text) {
-    const t = (text || "").toLowerCase();
+    const t = (text || "").toLowerCase().trim();
     return (
+      t.includes("pianisthor") ||
+      t.includes("piyanistor") ||
+      t.includes("piyanistör") ||
+      t.includes("pianistor") ||
+      t.includes("pianist") ||
+      t.includes("piyanist") ||
       t.includes("hey pianist") ||
       t.includes("hey piyanist") ||
       t.includes("ey pianist") ||
-      t.includes("ey piyanist") ||
-      t.includes("hey pianisthor")
+      t.includes("ey piyanist")
     );
   }
 
@@ -408,7 +414,7 @@
     messagesEl.innerHTML = "";
     addMessage(
       "assistant",
-      "Selam! Ben Pianisthor AI.\nSoru sor, fotoğraf/video at, gündemi konuşalım ya da sağ üstteki HP butonunu açıp \"Hey Pianist\" de / iki kere el şaklat."
+      "Selam! Ben Pianisthor AI.\nOtomatik uyandırma açık: \"Pianisthor\" / \"Hey Pianist\" de ya da iki kere el şaklat, hemen geleyim."
     );
   }
   showWelcome();
@@ -556,15 +562,25 @@
     btn.addEventListener("click", () => sendChatMessage(btn.getAttribute("data-prompt")));
   });
 
-  // İki kere parmak şaklatma / kısa alkış algılayıcı
+  // Yüksek hassasiyetli çift şaklatma / alkış algılayıcı
   async function startSnapDetection() {
     if (!wakeModeEnabled || liveModeActive || snapStream) return;
     try {
-      snapStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      snapStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: false, // Şaklatma ve alkışı bastırmaması için kapalı!
+          autoGainControl: true    // Kısık sesleri otomatik yükseltir
+        }
+      });
       snapAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (snapAudioCtx.state === "suspended") {
+        await snapAudioCtx.resume().catch(() => {});
+      }
       const source = snapAudioCtx.createMediaStreamSource(snapStream);
       const analyser = snapAudioCtx.createAnalyser();
       analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.2;
       source.connect(analyser);
 
       const data = new Uint8Array(analyser.frequencyBinCount);
@@ -576,20 +592,27 @@
 
         if (!isSpeakingNow) {
           analyser.getByteFrequencyData(data);
-          let highSum = 0;
-          const startBin = 20;
-          const endBin = Math.min(80, data.length);
-          for (let i = startBin; i < endBin; i++) {
-            highSum += data[i];
-          }
-          const avgHigh = highSum / (endBin - startBin);
-          const now = Date.now();
-          const THRESHOLD = 85; // Zor algılıyorsa 65, çok hassassa 110 yap
 
-          if (avgHigh > THRESHOLD && !wasLoud) {
+          // Hem orta (alkış) hem tiz (parmak şaklatma) bantlardaki enerjiyi ölç
+          let energySum = 0;
+          let peak = 0;
+          const startBin = 8;
+          const endBin = Math.min(96, data.length);
+          for (let i = startBin; i < endBin; i++) {
+            const v = data[i];
+            energySum += v;
+            if (v > peak) peak = v;
+          }
+          const avgEnergy = energySum / (endBin - startBin);
+          const score = avgEnergy * 0.6 + peak * 0.4;
+
+          const now = Date.now();
+          const THRESHOLD = 45; // Hassas algılama (çok sık yanlış tetiklenirse 60 yap, hâlâ zorsa 35 yap)
+
+          if (score > THRESHOLD && !wasLoud) {
             wasLoud = true;
-            if (now - lastSnapAt > 160) {
-              if (firstSnapTime > 0 && now - firstSnapTime >= 180 && now - firstSnapTime <= 850) {
+            if (now - lastSnapAt > 120) {
+              if (firstSnapTime > 0 && now - firstSnapTime >= 140 && now - firstSnapTime <= 1100) {
                 firstSnapTime = 0;
                 lastSnapAt = now;
                 stopWakeListening();
@@ -602,11 +625,11 @@
                 lastSnapAt = now;
               }
             }
-          } else if (avgHigh < THRESHOLD * 0.65) {
+          } else if (score < THRESHOLD * 0.55) {
             wasLoud = false;
           }
 
-          if (firstSnapTime > 0 && now - firstSnapTime > 900) {
+          if (firstSnapTime > 0 && now - firstSnapTime > 1150) {
             firstSnapTime = 0;
           }
         }
@@ -635,42 +658,49 @@
     }
   }
 
-  // "Hey Pianist" + Çift Şaklatma Uyandırma Modu
+  // Sürekli Uyandırma Modu ("Pianisthor" / "Hey Pianist" + Çift Şaklatma)
   function startWakeListening() {
-    if (!wakeModeEnabled || liveModeActive || !SpeechRec) return;
-    if (!wakeRecognition) {
-      wakeRecognition = new SpeechRec();
-      wakeRecognition.lang = "tr-TR";
-      wakeRecognition.continuous = true;
-      wakeRecognition.interimResults = true;
+    if (!wakeModeEnabled || liveModeActive) return;
 
-      wakeRecognition.onresult = (event) => {
-        if (!wakeModeEnabled || liveModeActive || isSpeakingNow) return;
-        let combined = "";
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          combined += event.results[i][0].transcript + " ";
-        }
-        if (hasWakeWord(combined)) {
-          stopWakeListening();
-          openPanel();
-          setSettingsView(false);
-          startLiveMode("Dinliyorum, dökül bakalım.");
-        }
-      };
+    if (SpeechRec) {
+      if (!wakeRecognition) {
+        wakeRecognition = new SpeechRec();
+        wakeRecognition.lang = "tr-TR";
+        wakeRecognition.continuous = true;
+        wakeRecognition.interimResults = true;
+        wakeRecognition.maxAlternatives = 3;
 
-      wakeRecognition.onend = () => {
-        if (wakeModeEnabled && !liveModeActive) {
-          setTimeout(() => {
-            if (wakeModeEnabled && !liveModeActive) {
-              try { wakeRecognition.start(); } catch {}
+        wakeRecognition.onresult = (event) => {
+          if (!wakeModeEnabled || liveModeActive || isSpeakingNow) return;
+          let combined = "";
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            for (let j = 0; j < event.results[i].length; j++) {
+              combined += event.results[i][j].transcript + " ";
             }
-          }, 350);
-        }
-      };
+          }
+          if (hasWakeWord(combined)) {
+            stopWakeListening();
+            openPanel();
+            setSettingsView(false);
+            startLiveMode("Dinliyorum, dökül bakalım.");
+          }
+        };
 
-      wakeRecognition.onerror = () => {};
+        wakeRecognition.onend = () => {
+          if (wakeModeEnabled && !liveModeActive) {
+            setTimeout(() => {
+              if (wakeModeEnabled && !liveModeActive) {
+                try { wakeRecognition.start(); } catch {}
+              }
+            }, 250);
+          }
+        };
+
+        wakeRecognition.onerror = () => {};
+      }
+      try { wakeRecognition.start(); } catch {}
     }
-    try { wakeRecognition.start(); } catch {}
+
     startSnapDetection();
   }
 
@@ -685,7 +715,7 @@
     wakeModeEnabled = !wakeModeEnabled;
     wakeToggleBtn.classList.toggle("active", wakeModeEnabled);
     if (wakeModeEnabled) {
-      addMessage("assistant", "Uyandırma modu açık! \"Hey Pianist\" de ya da iki kere el şaklat.");
+      addMessage("assistant", "Otomatik uyandırma açık! \"Pianisthor\" de ya da iki kere el şaklat.");
       startWakeListening();
     } else {
       stopWakeListening();
@@ -699,6 +729,7 @@
     singleRecognition.lang = "tr-TR";
     singleRecognition.interimResults = false;
     singleRecognition.continuous = false;
+    singleRecognition.maxAlternatives = 1;
 
     micBtn.addEventListener("click", () => {
       if (liveModeActive) stopLiveMode();
@@ -735,8 +766,8 @@
 
   function startLiveListening() {
     if (!liveModeActive || !liveRecognition || isSendingVoice || isSpeakingNow) return;
-    if (Date.now() - lastSpeakEndAt < 900) {
-      setTimeout(startLiveListening, 300);
+    if (Date.now() - lastSpeakEndAt < 800) {
+      setTimeout(startLiveListening, 250);
       return;
     }
     setOrbState("listening", "Dinliyorum...");
@@ -787,7 +818,7 @@
           speakText(reply, () => {
             isSendingVoice = false;
             if (liveModeActive) {
-              setTimeout(startLiveListening, 350);
+              setTimeout(startLiveListening, 300);
             }
           });
         });
@@ -795,13 +826,13 @@
 
       liveRecognition.onerror = () => {
         if (liveModeActive && !isSendingVoice && !isSpeakingNow) {
-          setTimeout(startLiveListening, 600);
+          setTimeout(startLiveListening, 450);
         }
       };
 
       liveRecognition.onend = () => {
         if (liveModeActive && !isSendingVoice && !isSpeakingNow) {
-          setTimeout(startLiveListening, 500);
+          setTimeout(startLiveListening, 350);
         }
       };
     }
@@ -912,4 +943,19 @@
     if (message.action === "TOGGLE_PANEL") togglePanel();
     if (message.action === "START_CAPTURE") startScreenCapture();
   });
+
+  // HP butonuna basmadan otomatik uyandırma modunu başlat
+  startWakeListening();
+
+  // Tarayıcı ilk tıklama/tuş öncesinde AudioContext/mikrofonu askıda tutarsa otomatik devreye sok
+  const unlockWakeOnGesture = () => {
+    if (wakeModeEnabled && !liveModeActive) {
+      if (snapAudioCtx && snapAudioCtx.state === "suspended") {
+        snapAudioCtx.resume().catch(() => {});
+      }
+      startWakeListening();
+    }
+  };
+  document.addEventListener("click", unlockWakeOnGesture, { once: true });
+  document.addEventListener("keydown", unlockWakeOnGesture, { once: true });
 })();

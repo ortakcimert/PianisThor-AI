@@ -8,9 +8,14 @@ Kurallar:
 - İngilizce sorularında gramer/anlam ipucunu kısaca belirt.
 - Gereksiz uzatmadan açık, düzenli ve anlaşılır yaz. Çoktan seçmeli sorularda en sonda mutlaka "Cevap: X" şeklinde net sonucu belirt.`;
 
-chrome.sidePanel
-  .setPanelBehavior({ openPanelOnActionClick: true })
-  .catch((err) => console.error("Yan panel ayarlanamadı:", err));
+// Uzantı simgesine basınca küçük yüzen menüyü aç (kısıtlı sayfalarda yan panele düş)
+chrome.action.onClicked.addListener(async (tab) => {
+  if (!tab?.id) return;
+  const ok = await injectAndMessage(tab.id, { action: "TOGGLE_PANEL" });
+  if (!ok && chrome.sidePanel?.open) {
+    chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+  }
+});
 
 chrome.commands.onCommand.addListener(async (command) => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -24,7 +29,7 @@ chrome.commands.onCommand.addListener(async (command) => {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === "CHAT_REQUEST") {
-    handleChat(message.history)
+    handleChat(message.history, message.media)
       .then((text) => sendResponse({ success: true, text }))
       .catch((err) => sendResponse({ success: false, error: err.message }));
     return true;
@@ -44,16 +49,18 @@ async function injectAndMessage(tabId, payload) {
       target: { tabId },
       files: ["content.js"]
     });
-    chrome.tabs.sendMessage(tabId, payload).catch(() => {});
+    await chrome.tabs.sendMessage(tabId, payload).catch(() => {});
+    return true;
   } catch (e) {
-    console.warn("Bu sayfada yüzen menü çalışmaz (yan paneli kullan):", e.message);
+    console.warn("Bu sayfada yüzen menü çalışmıyor:", e.message);
+    return false;
   }
 }
 
 async function getConfig() {
   const { apiKey, modelName } = await chrome.storage.local.get(["apiKey", "modelName"]);
   if (!apiKey) {
-    throw new Error("Önce sağ üstteki ⚙️ Ayarlar bölümünden bağlantı anahtarını girip kaydet.");
+    throw new Error("Önce sağ üstteki Ayarlar simgesinden bağlantı anahtarını girip kaydet.");
   }
   const cleanModel = (modelName || DEFAULT_MODEL).trim().replace(/^models\//, "");
   return { apiKey: apiKey.trim(), cleanModel };
@@ -86,11 +93,24 @@ async function callModel(contents) {
   return data?.candidates?.[0]?.content?.parts?.[0]?.text || "Yanıt alınamadı.";
 }
 
-async function handleChat(history) {
+async function handleChat(history, media) {
   const contents = (history || []).slice(-10).map((msg) => ({
     role: msg.role === "assistant" ? "model" : "user",
     parts: [{ text: msg.text }]
   }));
+
+  if (media?.data && media?.mimeType && contents.length > 0) {
+    const last = contents[contents.length - 1];
+    if (last.role === "user") {
+      last.parts.push({
+        inline_data: {
+          mime_type: media.mimeType,
+          data: media.data
+        }
+      });
+    }
+  }
+
   return await callModel(contents);
 }
 

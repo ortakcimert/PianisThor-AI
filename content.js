@@ -286,8 +286,7 @@
     messagesEl.style.display = open ? "none" : "flex";
     quickEl.style.display = open ? "none" : "flex";
     inputAreaEl.style.display = open ? "none" : "flex";
-    if (open)
-if (open) {
+    if (open) {
       chrome.storage.local.get(["apiKey", "modelName"], (data) => {
         keyInput.value = data.apiKey || "";
         modelInput.value = data.modelName || "gemini-3.5-flash-lite";

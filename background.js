@@ -8,10 +8,9 @@ Kurallar:
 - İngilizce sorularında gramer/anlam ipucunu kısaca belirt.
 - Gereksiz uzatmadan açık, düzenli ve anlaşılır yaz. Çoktan seçmeli sorularda en sonda mutlaka "Cevap: X" şeklinde net sonucu belirt.`;
 
-chrome.action.onClicked.addListener(async (tab) => {
-  if (!tab?.id) return;
-  await injectAndMessage(tab.id, { action: "TOGGLE_PANEL" });
-});
+chrome.sidePanel
+  .setPanelBehavior({ openPanelOnActionClick: true })
+  .catch((err) => console.error("Yan panel ayarlanamadı:", err));
 
 chrome.commands.onCommand.addListener(async (command) => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -47,7 +46,7 @@ async function injectAndMessage(tabId, payload) {
     });
     chrome.tabs.sendMessage(tabId, payload).catch(() => {});
   } catch (e) {
-    console.error("Pianisthor AI yüklenemedi:", e);
+    console.warn("Bu sayfada yüzen menü çalışmaz (yan paneli kullan):", e.message);
   }
 }
 

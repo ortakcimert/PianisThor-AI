@@ -561,7 +561,7 @@
     btn.addEventListener("click", () => sendChatMessage(btn.getAttribute("data-prompt")));
   });
 
-  // Dengeli ve sadece ani şaklatmalarda uyanan algılayıcı
+  // Dengeli-yüksek hassasiyetli şaklatma algılayıcı
   async function startSnapDetection() {
     if (!wakeModeEnabled || liveModeActive || snapStream) return;
     try {
@@ -593,11 +593,10 @@
         if (!isSpeakingNow) {
           analyser.getByteFrequencyData(data);
 
-          // Sadece şaklatmanın baskın olduğu tiz frekans aralığı (konuşmayı eler)
           let energySum = 0;
           let peak = 0;
-          const startBin = 24;
-          const endBin = Math.min(92, data.length);
+          const startBin = 18;
+          const endBin = Math.min(96, data.length);
           for (let i = startBin; i < endBin; i++) {
             const v = data[i];
             energySum += v;
@@ -605,33 +604,33 @@
           }
           const avgHigh = energySum / (endBin - startBin);
           const score = avgHigh * 0.55 + peak * 0.45;
-          const isSharpJump = avgHigh > prevAvg * 1.9 + 12;
+          const isSharpJump = avgHigh > prevAvg * 1.5 + 8;
           prevAvg = avgHigh;
 
           const now = Date.now();
-          const THRESHOLD = 68; // Çok hassassa 76, zor algılıyorsa 60 yap
+          const THRESHOLD = 54; // Hâlâ biraz fazla hassassa 58, zor algılıyorsa 49 yap
 
           if (score > THRESHOLD && isSharpJump && !wasLoud) {
             wasLoud = true;
-            if (now - lastSnapAt > 150) {
-              if (firstSnapTime > 0 && now - firstSnapTime >= 180 && now - firstSnapTime <= 900) {
+            if (now - lastSnapAt > 140) {
+              if (firstSnapTime > 0 && now - firstSnapTime >= 160 && now - firstSnapTime <= 1000) {
                 firstSnapTime = 0;
                 lastSnapAt = now;
                 stopWakeListening();
                 openPanel();
                 setSettingsView(false);
-                startLiveMode("Şaklattın geldim, ne var ne yok?");
+                startLiveMode("Şaklattın geldim.");
                 return;
               } else {
                 firstSnapTime = now;
                 lastSnapAt = now;
               }
             }
-          } else if (score < THRESHOLD * 0.5) {
+          } else if (score < THRESHOLD * 0.55) {
             wasLoud = false;
           }
 
-          if (firstSnapTime > 0 && now - firstSnapTime > 950) {
+          if (firstSnapTime > 0 && now - firstSnapTime > 1050) {
             firstSnapTime = 0;
           }
         }
@@ -660,7 +659,7 @@
     }
   }
 
-  // Sürekli Uyandırma Modu (Çift şaklatma + isteğe bağlı sesli uyandırma)
+  // Sürekli Uyandırma Modu (Çift şaklatma + sesli uyandırma)
   function startWakeListening() {
     if (!wakeModeEnabled || liveModeActive) return;
 
@@ -949,7 +948,6 @@
   // HP butonuna basmadan otomatik uyandırma modunu başlat
   startWakeListening();
 
-  // Tarayıcı ilk tıklama/tuş öncesinde AudioContext/mikrofonu askıda tutarsa otomatik devreye sok
   const unlockWakeOnGesture = () => {
     if (wakeModeEnabled && !liveModeActive) {
       if (snapAudioCtx && snapAudioCtx.state === "suspended") {

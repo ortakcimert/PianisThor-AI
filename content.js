@@ -16,15 +16,15 @@
   let liveRecognition = null;
   let singleRecognition = null;
 
-  let snapModeEnabled = true;
+  // Sadece şaklatma veya ıslık ile uyandırma
+  let triggerEnabled = true;
   let snapThreshold = 46;
-  let wakeWordEnabled = false;
-  let wakeRecognition = null;
 
-  let snapStream = null;
-  let snapAudioCtx = null;
-  let snapRafId = null;
+  let audioStream = null;
+  let audioCtx = null;
+  let audioRafId = null;
   let lastSnapAt = 0;
+  let lastTriggerAt = 0;
 
   let lastFinalText = "";
   let lastFinalAt = 0;
@@ -43,10 +43,9 @@
     trash: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>`,
     settings: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
     close: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
-    sparkles: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10.7l-6.1 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"/></svg>`
+    sparkles: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 10.7l-6.1 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9L12 3z"/></svg>`
   };
 
-  // Büyük görselleri canvas ile küçültüp optimize et
   function compressImageFile(file) {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -92,39 +91,40 @@
       }
       #${LAUNCHER_ID} {
         position: fixed;
-        right: 20px;
-        bottom: 20px;
-        width: 50px;
-        height: 50px;
+        right: 12px;
+        bottom: 12px;
+        width: 34px;
+        height: 34px;
         margin: 0;
         padding: 0;
         border-radius: 50%;
-        border: 1.5px solid rgba(255, 255, 255, 0.92);
+        border: 1px solid rgba(255, 255, 255, 0.88);
         background: linear-gradient(135deg, #0284c7, #38bdf8);
         color: #fff;
-        box-shadow: 0 10px 26px rgba(2, 132, 199, 0.4);
+        box-shadow: 0 6px 16px rgba(2, 132, 199, 0.34);
         cursor: pointer;
         z-index: 2147483645;
         display: flex;
         align-items: center;
         justify-content: center;
         line-height: 1;
-        transition: transform 0.15s ease, box-shadow 0.15s ease;
+        opacity: 0.82;
+        transition: transform 0.15s ease, opacity 0.15s ease;
       }
       #${LAUNCHER_ID}:hover {
-        transform: scale(1.07);
-        box-shadow: 0 14px 30px rgba(2, 132, 199, 0.5);
+        opacity: 1;
+        transform: scale(1.08);
       }
       #${LAUNCHER_ID}.listening::after {
         content: "";
         position: absolute;
-        top: 2px;
-        right: 2px;
-        width: 11px;
-        height: 11px;
+        top: 0px;
+        right: 0px;
+        width: 8px;
+        height: 8px;
         border-radius: 50%;
         background: #22c55e;
-        border: 2px solid #fff;
+        border: 1.5px solid #fff;
       }
       #${ROOT_ID} {
         position: fixed;
@@ -303,7 +303,6 @@
         transition: width 0.05s linear;
       }
       .ph-meter-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #ef4444; }
-      .ph-check-row { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #0c4a6e; }
       .ph-primary-btn {
         width: 100%; padding: 10px; border-radius: 999px; border: none;
         background: linear-gradient(135deg, #0369a1, #0284c7); color: #fff;
@@ -331,7 +330,7 @@
           <span class="ph-author">Günlük Asistan • Alt+P</span>
         </div>
         <div class="ph-actions">
-          <button class="ph-icon-btn active" id="ph-snap-toggle" title="Çift Şaklatma ile Açma">ŞK</button>
+          <button class="ph-icon-btn active" id="ph-snap-toggle" title="Şaklatma veya Islık ile Açma">ŞK</button>
           <button class="ph-icon-btn" id="ph-voice-toggle" title="Sesli Okuma">${ICONS.volumeOn}</button>
           <button class="ph-icon-btn" id="ph-capture-icon" title="Ekrandan Seç (Alt+S)">${ICONS.crop}</button>
           <button class="ph-icon-btn" id="ph-clear-btn" title="Temizle">${ICONS.trash}</button>
@@ -388,20 +387,16 @@
           <input class="ph-settings-input" id="ph-model-input" type="text" placeholder="gemini-2.5-flash" />
         </div>
         <div class="ph-meter-box">
-          <label class="ph-label">Şaklatma Eşiği: <span id="ph-thresh-val">46</span> (Canlı Ölçer)</label>
+          <label class="ph-label">Şaklatma / Islık Eşiği: <span id="ph-thresh-val">46</span> (Canlı Ölçer)</label>
           <div class="ph-meter-track">
             <div class="ph-meter-fill" id="ph-meter-fill"></div>
             <div class="ph-meter-line" id="ph-meter-line" style="left:38%;"></div>
           </div>
           <input type="range" id="ph-thresh-slider" min="20" max="100" value="46" style="width:100%;" />
           <div style="font-size:10.5px;color:#0369a1;margin-top:2px;">
-            Çizgiyi şaklatmada zıplayan mavi çubuğun biraz soluna getir.
+            Çizgiyi şaklatmada zıplayan mavi çubuğun biraz soluna getir. Kısa bir ıslık da doğrudan açar.
           </div>
         </div>
-        <label class="ph-check-row">
-          <input type="checkbox" id="ph-wakeword-check" />
-          "Pianisthor" deyince de açılsın
-        </label>
         <button class="ph-primary-btn" id="ph-save-settings">Ayarları Kaydet</button>
         <button class="ph-chip" id="ph-back-chat" style="justify-content:center;padding:8px;">← Sohbete Dön</button>
         <div class="ph-status" id="ph-settings-status"></div>
@@ -431,7 +426,6 @@
     const threshVal = root.querySelector("#ph-thresh-val");
     const meterFill = root.querySelector("#ph-meter-fill");
     const meterLine = root.querySelector("#ph-meter-line");
-    const wakewordCheck = root.querySelector("#ph-wakeword-check");
     const statusEl = root.querySelector("#ph-settings-status");
 
     function saveHistory() {
@@ -464,7 +458,7 @@
       messagesEl.innerHTML = "";
       addMessage(
         "assistant",
-        "Hazırım. Açık sayfayı özetletebilir, fotoğraf yükleyip/yapıştırıp çözdürebilir, ekrandan soru seçebilir ya da iki kez el şaklatarak sesli konuşmayı başlatabilirsin."
+        "Hazırım. Açık sayfayı özetletebilir, fotoğraf yükleyip/yapıştırıp çözdürebilir, ekrandan soru seçebilir ya da çift el şaklatma veya ıslıkla sesli konuşmayı başlatabilirsin."
       );
     }
 
@@ -485,7 +479,7 @@
     function togglePanel() {
       panelVisible = !panelVisible;
       root.classList.toggle("open", panelVisible);
-      if (panelVisible) startWakeSystems();
+      if (panelVisible && triggerEnabled) startSoundTrigger();
     }
 
     function updateMeterLine() {
@@ -496,19 +490,17 @@
     }
 
     chrome.storage.local.get(
-      ["chatHistory", "snapModeEnabled", "snapThreshold", "wakeWordEnabled", "apiKey", "modelName"],
+      ["chatHistory", "triggerEnabled", "snapThreshold", "apiKey", "modelName"],
       (data) => {
         if (Array.isArray(data.chatHistory) && data.chatHistory.length) {
           chatHistory = data.chatHistory;
         }
         renderHistory();
-        if (typeof data.snapModeEnabled === "boolean") snapModeEnabled = data.snapModeEnabled;
+        if (typeof data.triggerEnabled === "boolean") triggerEnabled = data.triggerEnabled;
         if (typeof data.snapThreshold === "number") snapThreshold = data.snapThreshold;
-        if (typeof data.wakeWordEnabled === "boolean") wakeWordEnabled = data.wakeWordEnabled;
         keyInput.value = data.apiKey || "";
         modelInput.value = data.modelName || "gemini-2.5-flash";
-        wakewordCheck.checked = wakeWordEnabled;
-        snapToggleBtn.classList.toggle("active", snapModeEnabled);
+        snapToggleBtn.classList.toggle("active", triggerEnabled);
         updateMeterLine();
       }
     );
@@ -609,7 +601,7 @@
       inputWrapEl.style.display = open ? "none" : "block";
       if (open) {
         mediaPreviewEl.classList.remove("show");
-        startSnapDetection();
+        startSoundTrigger();
       } else if (pendingMedia) {
         mediaPreviewEl.classList.add("show");
       }
@@ -617,8 +609,8 @@
 
     launcher.addEventListener("click", () => {
       togglePanel();
-      if (snapAudioCtx && snapAudioCtx.state === "suspended") {
-        snapAudioCtx.resume().catch(() => {});
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
       }
     });
 
@@ -659,15 +651,15 @@
     });
 
     snapToggleBtn.addEventListener("click", () => {
-      snapModeEnabled = !snapModeEnabled;
-      snapToggleBtn.classList.toggle("active", snapModeEnabled);
-      chrome.storage.local.set({ snapModeEnabled });
-      if (snapModeEnabled) {
-        startWakeSystems();
-        addMessage("assistant", "Çift şaklatma açıldı. Gerekirse Ayarlar > Canlı Ölçer'den eşiği ayarla.");
+      triggerEnabled = !triggerEnabled;
+      snapToggleBtn.classList.toggle("active", triggerEnabled);
+      chrome.storage.local.set({ triggerEnabled });
+      if (triggerEnabled) {
+        startSoundTrigger();
+        addMessage("assistant", "Çift şaklatma ve ıslık algılama açıldı.");
       } else {
-        stopSnapDetection();
-        addMessage("assistant", "Şaklatma ile açma kapatıldı.");
+        stopSoundTrigger();
+        addMessage("assistant", "Şaklatma ve ıslık algılama kapatıldı.");
       }
     });
 
@@ -690,11 +682,8 @@
     root.querySelector("#ph-save-settings").addEventListener("click", () => {
       const apiKey = keyInput.value.trim();
       const modelName = modelInput.value.trim() || "gemini-2.5-flash";
-      wakeWordEnabled = wakewordCheck.checked;
-      chrome.storage.local.set({ apiKey, modelName, snapThreshold, wakeWordEnabled }, () => {
+      chrome.storage.local.set({ apiKey, modelName, snapThreshold }, () => {
         statusEl.textContent = "✓ Kaydedildi.";
-        if (wakeWordEnabled) startWakeWord();
-        else stopWakeWord();
         setTimeout(() => (statusEl.textContent = ""), 2000);
       });
     });
@@ -792,50 +781,56 @@
       );
     });
 
-    // Kalibre edilebilir çift şaklatma algılayıcı
-    async function startSnapDetection() {
-      if (liveModeActive || snapStream || (!snapModeEnabled && !isSettingsOpen)) return;
+    // SADECE çift şaklatma VEYA ıslık algılayıcı
+    async function startSoundTrigger() {
+      if (liveModeActive || audioStream || (!triggerEnabled && !isSettingsOpen)) return;
       try {
-        snapStream = await navigator.mediaDevices.getUserMedia({
+        audioStream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: false,
             noiseSuppression: false,
             autoGainControl: true
           }
         });
-        snapAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (snapAudioCtx.state === "suspended") {
-          await snapAudioCtx.resume().catch(() => {});
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") {
+          await audioCtx.resume().catch(() => {});
         }
         launcher.classList.add("listening");
 
-        const source = snapAudioCtx.createMediaStreamSource(snapStream);
-        const analyser = snapAudioCtx.createAnalyser();
-        analyser.fftSize = 512;
-        analyser.smoothingTimeConstant = 0.1;
+        const source = audioCtx.createMediaStreamSource(audioStream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.08;
         source.connect(analyser);
 
         const data = new Uint8Array(analyser.frequencyBinCount);
-        const sampleRate = snapAudioCtx.sampleRate || 48000;
+        const sampleRate = audioCtx.sampleRate || 48000;
         const hzPerBin = sampleRate / analyser.fftSize;
 
+        // Frekans bantları
         const lowStart = Math.max(1, Math.floor(100 / hzPerBin));
         const lowEnd = Math.min(data.length - 1, Math.ceil(900 / hzPerBin));
+        const whistleStart = Math.max(lowEnd + 1, Math.floor(950 / hzPerBin));
+        const whistleEnd = Math.min(data.length - 1, Math.ceil(3600 / hzPerBin));
         const snapStart = Math.max(lowEnd + 1, Math.floor(1500 / hzPerBin));
         const snapEnd = Math.min(data.length - 1, Math.ceil(7000 / hzPerBin));
 
         let prevAvg = 0;
         let wasLoud = false;
         let validSnaps = [];
+        let whistleStartAt = 0;
+        let lastWhistleBin = -1;
 
         const loop = () => {
-          if (liveModeActive || !snapStream) return;
+          if (liveModeActive || !audioStream) return;
           analyser.getByteFrequencyData(data);
 
           let lowSum = 0;
           for (let i = lowStart; i <= lowEnd; i++) lowSum += data[i];
           const lowAvg = lowSum / Math.max(1, lowEnd - lowStart + 1);
 
+          // Şaklatma enerjisi
           let highSum = 0;
           let highPeak = 0;
           for (let i = snapStart; i <= snapEnd; i++) {
@@ -850,95 +845,93 @@
             meterFill.style.width = `${Math.min(100, Math.round((score / 120) * 100))}%`;
           }
 
-          if (snapModeEnabled && !isSpeakingNow && !isSettingsOpen) {
+          if (triggerEnabled && !isSpeakingNow && !isSettingsOpen) {
             const now = Date.now();
-            const isSharpJump = highPeak > prevAvg * 1.45 + 10;
-            const isNotJustBass = highPeak >= lowAvg * 1.15 + 8;
+            if (now - lastTriggerAt > 1200) {
+              // 1) Çift şaklatma kontrolü
+              const isSharpJump = highPeak > prevAvg * 1.45 + 10;
+              const isNotJustBass = highPeak >= lowAvg * 1.15 + 8;
 
-            if (score >= snapThreshold && isSharpJump && isNotJustBass && !wasLoud) {
-              wasLoud = true;
-              if (now - lastSnapAt > 140) {
-                lastSnapAt = now;
-                validSnaps.push(now);
-                validSnaps = validSnaps.filter((t) => now - t <= 1050);
+              if (score >= snapThreshold && isSharpJump && isNotJustBass && !wasLoud) {
+                wasLoud = true;
+                if (now - lastSnapAt > 140) {
+                  lastSnapAt = now;
+                  validSnaps.push(now);
+                  validSnaps = validSnaps.filter((t) => now - t <= 1050);
 
-                if (validSnaps.length >= 2) {
-                  const gap = validSnaps[validSnaps.length - 1] - validSnaps[validSnaps.length - 2];
-                  if (gap >= 150 && gap <= 950) {
-                    validSnaps = [];
-                    stopWakeSystems();
-                    openPanel();
-                    setSettingsView(false);
-                    startLiveMode("Şaklattın geldim.");
-                    return;
+                  if (validSnaps.length >= 2) {
+                    const gap = validSnaps[validSnaps.length - 1] - validSnaps[validSnaps.length - 2];
+                    if (gap >= 150 && gap <= 950) {
+                      validSnaps = [];
+                      whistleStartAt = 0;
+                      lastTriggerAt = now;
+                      stopSoundTrigger();
+                      openPanel();
+                      setSettingsView(false);
+                      startLiveMode("Şaklattın, geldim.");
+                      return;
+                    }
                   }
                 }
+              } else if (score < snapThreshold * 0.62) {
+                wasLoud = false;
               }
-            } else if (score < snapThreshold * 0.62) {
-              wasLoud = false;
+
+              // 2) Islık kontrolü
+              let wSum = 0;
+              let wPeak = 0;
+              let wBin = -1;
+              for (let i = whistleStart; i <= whistleEnd; i++) {
+                const v = data[i];
+                wSum += v;
+                if (v > wPeak) {
+                  wPeak = v;
+                  wBin = i;
+                }
+              }
+              const wAvg = wSum / Math.max(1, whistleEnd - whistleStart + 1);
+              const isPureTone =
+                wPeak >= Math.max(95, snapThreshold * 2) &&
+                wPeak > wAvg * 3.1 &&
+                wPeak > lowAvg * 2.2 + 20;
+
+              if (isPureTone) {
+                if (whistleStartAt === 0 || Math.abs(wBin - lastWhistleBin) > 6) {
+                  whistleStartAt = now;
+                  lastWhistleBin = wBin;
+                } else if (now - whistleStartAt >= 240) {
+                  validSnaps = [];
+                  whistleStartAt = 0;
+                  lastTriggerAt = now;
+                  stopSoundTrigger();
+                  openPanel();
+                  setSettingsView(false);
+                  startLiveMode("Islık çaldın, geldim.");
+                  return;
+                }
+              } else {
+                whistleStartAt = 0;
+                lastWhistleBin = -1;
+              }
             }
           }
 
           prevAvg = prevAvg * 0.6 + highAvg * 0.4;
-          snapRafId = requestAnimationFrame(loop);
+          audioRafId = requestAnimationFrame(loop);
         };
 
-        snapRafId = requestAnimationFrame(loop);
+        audioRafId = requestAnimationFrame(loop);
       } catch (e) {
         launcher.classList.remove("listening");
         console.warn("Mikrofon izni bekleniyor:", e.message);
       }
     }
 
-    function stopSnapDetection() {
+    function stopSoundTrigger() {
       launcher.classList.remove("listening");
-      if (snapRafId) { cancelAnimationFrame(snapRafId); snapRafId = null; }
-      if (snapStream) { snapStream.getTracks().forEach((t) => t.stop()); snapStream = null; }
-      if (snapAudioCtx) { snapAudioCtx.close().catch(() => {}); snapAudioCtx = null; }
-    }
-
-    function startWakeWord() {
-      if (!wakeWordEnabled || liveModeActive || !SpeechRec) return;
-      if (!wakeRecognition) {
-        wakeRecognition = new SpeechRec();
-        wakeRecognition.lang = "tr-TR";
-        wakeRecognition.continuous = true;
-        wakeRecognition.interimResults = true;
-        wakeRecognition.onresult = (event) => {
-          if (!wakeWordEnabled || liveModeActive || isSpeakingNow) return;
-          let txt = "";
-          for (let i = event.resultIndex; i < event.results.length; i++) {
-            txt += event.results[i][0].transcript.toLowerCase() + " ";
-          }
-          if (txt.includes("pianisthor") || txt.includes("piyanistor") || txt.includes("piyanist")) {
-            stopWakeSystems();
-            openPanel();
-            setSettingsView(false);
-            startLiveMode("Dinliyorum.");
-          }
-        };
-        wakeRecognition.onend = () => {
-          if (wakeWordEnabled && !liveModeActive) {
-            setTimeout(() => { try { wakeRecognition.start(); } catch {} }, 300);
-          }
-        };
-        wakeRecognition.onerror = () => {};
-      }
-      try { wakeRecognition.start(); } catch {}
-    }
-
-    function stopWakeWord() {
-      if (wakeRecognition) { try { wakeRecognition.abort(); } catch {} }
-    }
-
-    function startWakeSystems() {
-      if (snapModeEnabled) startSnapDetection();
-      if (wakeWordEnabled) startWakeWord();
-    }
-
-    function stopWakeSystems() {
-      stopWakeWord();
-      stopSnapDetection();
+      if (audioRafId) { cancelAnimationFrame(audioRafId); audioRafId = null; }
+      if (audioStream) { audioStream.getTracks().forEach((t) => t.stop()); audioStream = null; }
+      if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
     }
 
     if (SpeechRec) {
@@ -949,7 +942,7 @@
 
       micBtn.addEventListener("click", () => {
         if (liveModeActive) stopLiveMode();
-        stopWakeSystems();
+        stopSoundTrigger();
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
         isSpeakingNow = false;
         if (micBtn.classList.contains("listening")) singleRecognition.stop();
@@ -966,7 +959,7 @@
       singleRecognition.onerror = () => micBtn.classList.remove("listening");
       singleRecognition.onend = () => {
         micBtn.classList.remove("listening");
-        if (!liveModeActive) startWakeSystems();
+        if (!liveModeActive && triggerEnabled) startSoundTrigger();
       };
     }
 
@@ -991,7 +984,7 @@
         addMessage("assistant", "Bu tarayıcı ses tanımayı desteklemiyor.");
         return;
       }
-      stopWakeSystems();
+      stopSoundTrigger();
       setSettingsView(false);
       liveModeActive = true;
       isSendingVoice = false;
@@ -1063,13 +1056,13 @@
       quickEl.style.display = "flex";
       inputWrapEl.style.display = "block";
       if (pendingMedia) mediaPreviewEl.classList.add("show");
-      startWakeSystems();
+      if (triggerEnabled) startSoundTrigger();
     }
 
     root.querySelector("#ph-live-btn").addEventListener("click", () => startLiveMode());
     root.querySelector("#ph-live-end").addEventListener("click", stopLiveMode);
 
-    // Ekrandan alan seçme (panelin fotoğrafa girmesini önleyerek)
+    // Ekrandan alan seçme
     function startScreenCapture() {
       if (document.getElementById("pianisthor-overlay")) return;
       if (liveModeActive) stopLiveMode();
@@ -1135,7 +1128,6 @@
           return;
         }
 
-        // Seçim katmanı ve panel tamamen kaybolduktan sonra ekran görüntüsü al
         launcher.style.display = "none";
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
@@ -1181,10 +1173,10 @@
     });
 
     const unlock = () => {
-      if (snapAudioCtx && snapAudioCtx.state === "suspended") {
-        snapAudioCtx.resume().catch(() => {});
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
       }
-      startWakeSystems();
+      if (triggerEnabled) startSoundTrigger();
     };
     document.addEventListener("click", unlock, { once: true });
     document.addEventListener("keydown", unlock, { once: true });
